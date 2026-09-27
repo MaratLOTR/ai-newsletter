@@ -1,0 +1,7 @@
+# Optional runtime improvements. The collector has a stdlib fallback for all
+# of these, so install only after reviewing the list.
+feedparser==6.0.14       # BSD-2-Clause; tolerant RSS/Atom parsing
+selectolax==0.4.12       # MIT; robust HTML5/CSS parsing for public pages
+trafilatura==2.2.0       # Apache-2.0; main-article extraction from HTML
+pypdf==6.19.0            # BSD-3-Clause; text extraction from open PDFs
+jsonschema==4.26.0       # MIT; validates issue and DeepSeek JSON contracts

@@ -1,0 +1,85 @@
+{
+  "sources": [
+    {
+      "id": "telegram-data-secrets",
+      "name": "Data Secrets",
+      "type": "telegram",
+      "channel": "data_secrets",
+      "url": "https://t.me/s/data_secrets",
+      "topics": ["agents", "research", "engineering"],
+      "trust_weight": 0.84,
+      "enabled": true
+    },
+    {
+      "id": "telegram-t0digital",
+      "name": "Диджитализируй!",
+      "type": "telegram",
+      "channel": "t0digital",
+      "url": "https://t.me/s/t0digital",
+      "topics": ["engineering", "backend"],
+      "trust_weight": 0.82,
+      "enabled": true
+    },
+    {
+      "id": "telegram-mustwatch",
+      "name": "Маствотч",
+      "type": "telegram",
+      "channel": "mustwatch",
+      "url": "https://t.me/s/mustwatch",
+      "topics": ["ai", "research"],
+      "trust_weight": 0.78,
+      "enabled": true
+    },
+    {
+      "id": "habr-best-weekly",
+      "name": "Хабр — лучшие за неделю",
+      "type": "habr",
+      "url": "https://habr.com/ru/rss/best/weekly/?fl=ru&with_hubs=true&with_tags=true&limit=100",
+      "topics": ["engineering", "backend", "python"],
+      "trust_weight": 0.88,
+      "enabled": true
+    },
+    {
+      "id": "habr-all",
+      "name": "Хабр — все публикации",
+      "type": "habr",
+      "url": "https://habr.com/ru/rss/all/all/?fl=ru&with_hubs=true&with_tags=true&limit=100",
+      "topics": ["engineering", "backend", "python"],
+      "trust_weight": 0.84,
+      "enabled": true
+    },
+    {
+      "id": "arxiv-ai-agents",
+      "name": "arXiv — AI и агенты",
+      "type": "arxiv",
+      "search_query": "(cat:cs.AI OR cat:cs.CL OR cat:cs.LG OR cat:cs.MA OR cat:cs.RO OR cat:cs.SE) AND (all:agent OR all:agentic OR all:reasoning OR all:planning OR all:memory OR all:tool)",
+      "max_results": 100,
+      "topics": ["agents", "research"],
+      "trust_weight": 0.95,
+      "enabled": true
+    },
+    {
+      "id": "huggingface-weekly",
+      "name": "Hugging Face Daily Papers",
+      "type": "huggingface",
+      "limit": 100,
+      "topics": ["research", "agents"],
+      "trust_weight": 0.86,
+      "enabled": true
+    },
+    {
+      "id": "openalex-ai",
+      "name": "OpenAlex — AI research",
+      "type": "openalex",
+      "queries": [
+        "autonomous language model agents that plan and use tools",
+        "large language model reasoning and evaluation",
+        "AI agent memory and retrieval"
+      ],
+      "per_page": 50,
+      "topics": ["research", "agents"],
+      "trust_weight": 0.9,
+      "enabled": true
+    }
+  ]
+}

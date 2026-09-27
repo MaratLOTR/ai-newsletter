@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+.idea/
+__pycache__/
+*/__pycache__/
+data/*.sqlite3
+tmp/
+output/issues/
+output/pdf/*.pdf
+!output/pdf/the-agent-times.pdf

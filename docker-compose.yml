@@ -1,0 +1,13 @@
+services:
+  newsletter:
+    build: .
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Yekaterinburg
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-flash}
+      OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
+      HF_TOKEN: ${HF_TOKEN:-}
+    volumes:
+      - ./data:/app/data
+      - ./output/issues:/app/output/issues

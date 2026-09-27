@@ -1,0 +1,20 @@
+{
+  "topics": {
+    "agents": [
+      "agent", "agentic", "autonomous agent", "language model agent", "tool use",
+      "computer use", "browser agent", "coding agent", "multi-agent", "planning",
+      "memory", "workflow", "mcp"
+    ],
+    "research": [
+      "large language model", "language model", "llm", "reasoning", "benchmark",
+      "evaluation", "alignment", "training", "multimodal", "robotics"
+    ],
+    "engineering": [
+      "python", "backend", "inference", "rag", "observability", "sdk", "api",
+      "database", "deployment", "latency", "production", "security"
+    ]
+  },
+  "exclude": [
+    "travel agent", "chemical agent", "real estate agent", "agent smith"
+  ]
+}
