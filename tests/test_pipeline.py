@@ -8,7 +8,7 @@ from pathlib import Path
 
 from pipeline.parsers import parse_feed, parse_telegram
 from pipeline.ranking import combine_score, classify
-from pipeline.render import _clean_article_text, to_typst
+from pipeline.render import _clean_article_text, _editorial_plan, to_typst
 from pipeline.storage import Store
 from pipeline.net import FetchError, _validate_public_url
 
@@ -104,7 +104,16 @@ class PipelineTests(unittest.TestCase):
         rendered = to_typst(issue)
         self.assertIn('paper: "a4"', rendered)
         self.assertIn("THE AGENT TIMES", rendered)
+        self.assertIn('font: "PT Serif"', rendered)
+        self.assertNotIn("#image(", rendered)
         self.assertIn("Заголовок с \\\"кавычками\\\" и #символом", rendered)
+
+    def test_editorial_plan_stays_between_ten_and_twelve_pages(self):
+        for remaining_items in (0, 4, 10, 14):
+            items = [{"id": str(index)} for index in range(remaining_items)]
+            page_count = 1 + len(_editorial_plan(items))
+            self.assertGreaterEqual(page_count, 10)
+            self.assertLessEqual(page_count, 12)
 
     def test_article_cleaner_removes_scraped_navigation_and_urls(self):
         item = {"source_url": "https://arxiv.org/abs/1234.5678"}

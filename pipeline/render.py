@@ -111,9 +111,8 @@ def to_typst(issue: dict) -> str:
     parts = [_typst_preamble()]
     parts.append(_masthead(issue_date, issue_id, topic_line))
     page_plan = _editorial_plan(items[1:])
-    parts.append(_cover_page(items))
-    parts.append(_contents_page(items, page_plan, issue_date))
-    for page_number, page in enumerate(page_plan, start=3):
+    parts.append(_cover_page(items, 1 + len(page_plan)))
+    for page_number, page in enumerate(page_plan, start=2):
         if page["kind"] == "quotes":
             parts.append(_quote_page(items, page_number, issue_date))
         else:
@@ -135,25 +134,15 @@ def _distribute_pages(items: list[dict], page_count: int) -> list[list[dict]]:
 
 
 def _editorial_plan(items: list[dict]) -> list[dict]:
-    """Build a newspaper-like page plan with one compact double spread."""
+    """Build a dense issue of 10 to 12 pages, including the cover."""
 
     if not items:
-        return [{"kind": "articles", "items": []}]
+        return [{"kind": "quotes", "items": []} for _ in range(9)]
 
-    pair_start = _best_compact_pair(items)
-    pages: list[dict] = []
-    index = 0
-    while index < len(items):
-        if index == pair_start:
-            pages.append({"kind": "articles", "items": items[index : index + 2]})
-            index += 2
-        else:
-            pages.append({"kind": "articles", "items": [items[index]]})
-            index += 1
-
-    # The final quote page keeps the 12-page edition while giving the issue a
-    # proper editorial closing page instead of an empty article slot.
-    while len(pages) < 10:
+    article_page_count = min(11, max(8, len(items) - 2 if len(items) > 2 else 1))
+    groups = _distribute_pages(items, min(len(items), article_page_count))
+    pages = [{"kind": "articles", "items": group} for group in groups]
+    while len(pages) < max(9, article_page_count):
         pages.append({"kind": "quotes", "items": []})
     return pages
 
@@ -169,7 +158,7 @@ def _best_compact_pair(items: list[dict]) -> int:
     return min(range(len(items) - 1), key=lambda index: lengths[index] + lengths[index + 1])
 
 
-def _cover_page(items: list[dict]) -> str:
+def _cover_page(items: list[dict], page_count: int) -> str:
     if not items:
         return """#v(8mm)
 #rule()
@@ -178,29 +167,40 @@ def _cover_page(items: list[dict]) -> str:
 #v(2mm)
 #align(center)[#meta([Материалы, прошедшие редакционный порог, еще не найдены.], size: 8pt, fill: muted)]
 """
-    highlights = items[1:4]
-    teaser_grid = ""
-    if highlights:
-        teaser_grid = f'''#v(3.5mm)
+    side = items[1:2]
+    briefs = items[2:4]
+    side_markup = (
+        _article(side[0], size=11.2, summary_limit=780, title_limit=105)
+        if side
+        else "#meta([Редакционный материал готовится к публикации.], size: 8pt)"
+    )
+    brief_grid = ""
+    if briefs:
+        brief_grid = f'''#v(3.2mm)
 #rule()
-#v(2mm)
+#v(1.7mm)
 #meta([КОРОТКО / ЧТО ЕЩЁ В НОМЕРЕ], size: 6.2pt, weight: "bold")
-#v(1.5mm)
+#v(1.2mm)
 #grid(
-  columns: ({", ".join(["1fr"] * len(highlights))}),
-  gutter: 4.2mm,
-  {", ".join(f"[{_article(item, size=8.8, summary_limit=400, title_limit=92, include_why=False)}]" for item in highlights)}
+  columns: ({", ".join(["1fr"] * len(briefs))}),
+  gutter: 3.2mm,
+  {", ".join(f"[{_article(item, size=9.6, summary_limit=380, title_limit=105, include_why=False)}]" for item in briefs)}
 )
 '''
     return f'''#v(1mm)
-{_article(items[0], size=20.5, lead=True, summary_limit=2050, title_limit=180, include_why=False)}
-{teaser_grid}
-#v(5mm)
-#heavy-rule()
+#grid(
+  columns: (2.15fr, 1fr),
+  gutter: 0mm,
+  [{_article(items[0], size=20.5, lead=True, summary_limit=1450, title_limit=180)}],
+  [#block(stroke: (left: 0.32pt), inset: (left: 3.2mm))[{side_markup}]],
+)
+{brief_grid}
 #v(1.8mm)
+#heavy-rule()
+#v(1.1mm)
 #grid(
   columns: (1fr, 1fr, 1fr),
-  [#meta([ПОЛОС В ВЫПУСКЕ], weight: "bold") #v(0.8mm) 12],
+  [#meta([ПОЛОС В ВЫПУСКЕ], weight: "bold") #v(0.8mm) {page_count}],
   [#meta([ОТОБРАНО МАТЕРИАЛОВ], weight: "bold") #v(0.8mm) {len(items)}],
   [#meta([ОСНОВНОЙ ФОКУС], weight: "bold") #v(0.8mm) #text({_typst_string(_section_label(items[0]))})],
 )
@@ -254,7 +254,7 @@ def _contents_page(items: list[dict], page_plan: list[dict], issue_date: str) ->
 #grid(
   columns: (1fr, 1fr, 1fr),
   [#meta([#text({_typst_string(_format_date(issue_date))})])],
-  [#align(center)[#text(font: "Bodoni 72", size: 7.8pt, weight: "bold")[THE AGENT TIMES]]],
+  [#align(center)[#text(font: "PT Serif", size: 7.8pt, weight: "bold")[THE AGENT TIMES]]],
   [#align(right)[#meta([СОДЕРЖАНИЕ / 12 ПОЛОС])]],
 )
 #v(1.2mm)
@@ -286,10 +286,50 @@ def _article_page(items: list[dict], page_number: int, issue_date: str) -> str:
     section = _section_label(items[0]) if items else "РЕДАКЦИОННАЯ ПОЛОСА"
     if len(items) == 1:
         item = items[0]
-        quote = _article_quote(item, 220)
-        inline_quote = quote if sum(map(ord, _clean_text(item.get("id") or item.get("source_url")))) % 3 == 0 else None
-        quote_block = "" if inline_quote else _quote_markup(item, size=11.4, limit=420)
-        articles = f'''#block(width: 100%)[
+        source_text = _article_source_text(item)
+        quote_block = _quote_markup(item, size=11.4, limit=420)
+        if len(source_text) < 8000:
+            limitations = " ".join(
+                f"{index}. {_clean_text(value)}"
+                for index, value in enumerate(item.get("limitations_ru") or [], start=1)
+            ) or "Ограничения в исходном материале отдельно не перечислены."
+            articles = f'''#block(width: 100%)[
+  {_article_heading(item, size=16.0, title_limit=180)}
+]
+#v(3mm)
+{quote_block}
+#v(2.6mm)
+#article-source({_typst_string(_clean_text(item.get("source_name") or "Источник"))}, {_typst_string(_clean_text(item.get("source_url") or "https://example.org"))})
+#v(2.2mm)
+#grid(
+  columns: (1fr, 1fr, 1fr),
+  gutter: 0mm,
+  [#meta([ТЕКСТ МАТЕРИАЛА], size: 5.5pt, weight: "bold") #v(1.1mm) {_paragraph_markup(source_text, 5200)}],
+  [#block(stroke: (left: 0.32pt), inset: (left: 3.2mm))[
+    #meta([РЕДАКЦИОННЫЙ КОНСПЕКТ], size: 5.5pt, weight: "bold")
+    #v(1.1mm)
+    {_paragraph_markup(item.get("summary_ru") or "", 2400)}
+    #v(2mm)
+    #rule()
+    #v(1.2mm)
+    #meta([ПОЧЕМУ ЭТО ВАЖНО], size: 5.5pt, weight: "bold")
+    #v(1.1mm)
+    {_paragraph_markup(item.get("why_it_matters_ru") or "", 1500)}
+  ]],
+  [#block(stroke: (left: 0.32pt), inset: (left: 3.2mm))[
+    #meta([ОГРАНИЧЕНИЯ], size: 5.5pt, weight: "bold")
+    #v(1.1mm)
+    {_paragraph_markup(limitations, 2200)}
+    #v(2mm)
+    #rule()
+    #v(1.2mm)
+    #meta([ИСХОДНАЯ АННОТАЦИЯ], size: 5.5pt, weight: "bold")
+    #v(1.1mm)
+    {_paragraph_markup(item.get("text") or "", 1500)}
+  ]],
+)'''
+        else:
+            articles = f'''#block(width: 100%)[
   {_article_heading(item, size=16.0, title_limit=180)}
 ]
 #v(3mm)
@@ -298,34 +338,41 @@ def _article_page(items: list[dict], page_number: int, issue_date: str) -> str:
 #article-source({_typst_string(_clean_text(item.get("source_name") or "Источник"))}, {_typst_string(_clean_text(item.get("source_url") or "https://example.org"))})
 #v(1.5mm)
 #columns(3)[
-  {_paragraph_markup(
-      _article_source_text(item),
-      5200,
-      inline_quote=inline_quote,
-      inline_quote_style=_inline_quote_style(item),
-  )}
+  {_paragraph_markup(source_text, 5200)}
 ]'''
     elif items:
-        article_cells = ",\n".join(
-            f"[{_article(item, size=10.4, summary_limit=1500, title_limit=118)}]"
-            for item in items
-        )
+        left, right = items
+        short_pair = max(len(_article_source_text(item)) for item in items) < 20000
+        pair_limit = 5000 if short_pair else 3200
+        followup = f'''#v(3mm)
+#heavy-rule()
+#v(1.3mm)
+#meta([РЕДАКЦИОННЫЕ ВЫВОДЫ], size: 5.7pt, weight: "bold")
+#v(1.2mm)
+#grid(
+  columns: (1fr, 1fr),
+  gutter: 0mm,
+  [#meta([#text({_typst_string(_truncate_text(left.get("headline_ru") or left.get("title") or "Материал", 76))})], size: 5.4pt, weight: "bold") #v(0.8mm) {_paragraph_markup(left.get("why_it_matters_ru") or "", 620)}],
+  [#block(stroke: (left: 0.32pt), inset: (left: 3.2mm))[#meta([#text({_typst_string(_truncate_text(right.get("headline_ru") or right.get("title") or "Материал", 76))})], size: 5.4pt, weight: "bold") #v(0.8mm) {_paragraph_markup(right.get("why_it_matters_ru") or "", 620)}]],
+)''' if short_pair else ""
         articles = f'''#grid(
   columns: (1fr, 1fr),
-  gutter: 5mm,
-  {article_cells}
-)'''
+  gutter: 0mm,
+  [{_article(left, size=10.4, summary_limit=pair_limit, title_limit=118)}],
+  [#block(stroke: (left: 0.32pt), inset: (left: 3.2mm))[{_article(right, size=10.4, summary_limit=pair_limit, title_limit=118)}]],
+ )
+{followup}'''
     else:
         articles = '''#v(8mm)
 #align(center)[#text(size: 16pt, weight: "bold")[#text("Редакционная полоса")]]
 #v(2mm)
-#align(center)[#meta([На этой полосе нет отдельного материала. Выпуск сохраняет фиксированный формат из 12 страниц.], size: 8pt, fill: muted)]'''
+#align(center)[#meta([На этой полосе нет отдельного материала. Выпуск сохраняет формат 10–12 страниц.], size: 8pt, fill: muted)]'''
     article_layout = articles
     return f'''#pagebreak()
 #grid(
   columns: (1fr, 1fr, 1fr),
   [#meta([#text({_typst_string(_format_date(issue_date))})])],
-  [#align(center)[#text(font: "Bodoni 72", size: 7.8pt, weight: "bold")[THE AGENT TIMES]]],
+  [#align(center)[#text(font: "PT Serif", size: 7.8pt, weight: "bold")[THE AGENT TIMES]]],
   [#align(right)[#meta([#text({_typst_string(section)})])]],
 )
 #v(1.2mm)
@@ -346,33 +393,45 @@ def _article_page(items: list[dict], page_number: int, issue_date: str) -> str:
 
 def _quote_page(items: list[dict], page_number: int, issue_date: str) -> str:
     quotes = []
-    for item in items[:6]:
-        quote = _article_quote(item, 330)
-        title = _truncate_text(item.get("headline_ru") or item.get("title") or "Без заголовка", 95)
+    for item in items[:11]:
+        quote = _article_quote(item, 240)
+        title = _truncate_text(item.get("headline_ru") or item.get("title") or "Без заголовка", 85)
         quotes.append(f'''#block(breakable: false)[
-  #meta([#text({_typst_string(_section_label(item))})], size: 5.8pt, weight: "bold")
+  #meta([#text({_typst_string(_section_label(item))})], size: 5.4pt, weight: "bold")
+  #v(0.8mm)
+  #text(size: 9.8pt, weight: "bold")[#text({_typst_string(title)})]
   #v(1mm)
-  #text(size: 12.2pt, weight: "bold")[#text({_typst_string(title)})]
-  #v(1.4mm)
-  #block(fill: luma(242), inset: (x: 2.8mm, y: 2.2mm), breakable: false)[
-    #meta([ЦИТАТА ИЗ МАТЕРИАЛА], size: 5.6pt, weight: "bold")
-    #v(0.8mm)
-    #text(size: 10.3pt, style: "italic", fill: ink)[#text({_typst_string(f"«{quote}»")})]
-  ]
-  #v(1.5mm)
-  #meta([#text({_typst_string(item.get("source_name") or "Источник")})], size: 5.6pt, fill: muted)
-  #v(2.5mm)
   #rule()
-  #v(2.5mm)
+  #v(1mm)
+  #text(size: 9.1pt, style: "italic", fill: ink)[#text({_typst_string(f"«{quote}»")})]
+  #v(1mm)
+  #rule()
+  #v(0.8mm)
+  #meta([#text({_typst_string(item.get("source_name") or "Источник")})], size: 5.3pt, fill: muted)
+  #v(2.8mm)
 ]''')
     if not quotes:
         quotes.append("#meta([Выпуск без цитатной подборки.], size: 8pt, fill: muted)")
-    split_at = (len(quotes) + 1) // 2
+    columns = [quotes[index::3] for index in range(3)]
+    conclusions = items[-2:]
+    conclusion_band = ""
+    if len(conclusions) == 2:
+        conclusion_band = f'''#v(3mm)
+#heavy-rule()
+#v(1.3mm)
+#meta([РЕДАКЦИОННЫЕ ВЫВОДЫ], size: 5.7pt, weight: "bold")
+#v(1.2mm)
+#grid(
+  columns: (1fr, 1fr),
+  gutter: 0mm,
+  [#meta([#text({_typst_string(_truncate_text(conclusions[0].get("headline_ru") or conclusions[0].get("title") or "Материал", 88))})], size: 5.4pt, weight: "bold") #v(0.8mm) {_paragraph_markup(conclusions[0].get("why_it_matters_ru") or "", 720)}],
+  [#block(stroke: (left: 0.32pt), inset: (left: 3.2mm))[#meta([#text({_typst_string(_truncate_text(conclusions[1].get("headline_ru") or conclusions[1].get("title") or "Материал", 88))})], size: 5.4pt, weight: "bold") #v(0.8mm) {_paragraph_markup(conclusions[1].get("why_it_matters_ru") or "", 720)}]],
+)'''
     return f'''#pagebreak()
 #grid(
   columns: (1fr, 1fr, 1fr),
   [#meta([#text({_typst_string(_format_date(issue_date))})])],
-  [#align(center)[#text(font: "Bodoni 72", size: 7.8pt, weight: "bold")[THE AGENT TIMES]]],
+  [#align(center)[#text(font: "PT Serif", size: 7.8pt, weight: "bold")[THE AGENT TIMES]]],
   [#align(right)[#meta([ЦИТАТЫ ВЫПУСКА])]],
 )
 #v(1.2mm)
@@ -388,40 +447,43 @@ def _quote_page(items: list[dict], page_number: int, issue_date: str) -> str:
 #heavy-rule()
 #v(3.5mm)
 #grid(
-  columns: (1fr, 1fr),
-  gutter: 6mm,
-  [{"".join(quotes[:split_at])}],
-  [{"".join(quotes[split_at:])}],
+  columns: (1fr, 1fr, 1fr),
+  gutter: 3.2mm,
+  [{"".join(columns[0])}],
+  [#block(stroke: (left: 0.32pt), inset: (left: 3.2mm))[{"".join(columns[1])}]],
+  [#block(stroke: (left: 0.32pt), inset: (left: 3.2mm))[{"".join(columns[2])}]],
 )
+{conclusion_band}
 '''
 
 
 def _typst_preamble() -> str:
     return """#set page(
   paper: "a4",
-  margin: (x: 10.5mm, top: 8.5mm, bottom: 11mm),
+  margin: (x: 9.8mm, top: 8mm, bottom: 10.5mm),
   numbering: "1",
   number-align: right + bottom,
 )
 #set text(
-  font: "New York",
+  font: "PT Serif",
   lang: "ru",
-  size: 8.2pt,
+  size: 8pt,
   kerning: true,
 )
 #set par(
   justify: true,
-  leading: 0.5em,
-  spacing: 0.62em,
+  leading: 0.52em,
+  spacing: 0.58em,
 )
-#set columns(gutter: 3.4mm)
+#set columns(gutter: 3.2mm)
 
 #let ink = luma(12)
 #let muted = luma(48)
 #let rule() = line(length: 100%, stroke: (paint: luma(42), thickness: 0.32pt))
 #let heavy-rule() = line(length: 100%, stroke: (paint: ink, thickness: 0.82pt))
+#let vrule() = rect(width: 0.35pt, height: 100%, fill: muted, stroke: none)
 #let meta(body, size: 6.1pt, weight: "regular", fill: ink) = text(
-  font: "Helvetica Neue",
+  font: "PT Serif",
   size: size,
   weight: weight,
   tracking: 0.035em,
@@ -595,11 +657,16 @@ def _quote_markup(item: dict, *, size: float = 10.0, limit: int = 360) -> str:
     if not quote:
         return ""
     return f'''#v(2.2mm)
-#block(fill: luma(242), inset: (x: 2.8mm, y: 2mm), breakable: false)[
-  #meta([ЦИТАТА ИЗ МАТЕРИАЛА], size: 5.6pt, weight: "bold")
+#rule()
+#v(1.2mm)
+#block(breakable: false)[
+  #set par(justify: false, leading: 0.18em)
+  #meta([ЦИТАТА ИЗ МАТЕРИАЛА], size: 5.5pt, weight: "bold")
   #v(0.8mm)
   #text(size: {size}pt, style: "italic", fill: ink)[#text({_typst_string(f"«{quote}»")})]
-]'''
+]
+#v(1.2mm)
+#rule()'''
 
 
 def _inline_quote_style(item: dict) -> str:
@@ -664,7 +731,7 @@ def _masthead(issue_date: str, issue_id: str, topic_line: str) -> str:
 #v(1.3mm)
 #heavy-rule()
 #v(0.8mm)
-#align(center)[#text(font: "Bodoni 72", size: 36pt, weight: "bold", fill: ink)[#text("THE AGENT TIMES")]]
+#align(center)[#text(font: "PT Serif", size: 34pt, weight: "bold", fill: ink)[#text("THE AGENT TIMES")]]
 #v(0.7mm)
 #grid(
   columns: (1fr, 1.4fr, 1fr),
@@ -754,15 +821,11 @@ def _article(
     source_name = _clean_text(item.get("source_name") or "Источник")
     source_url = _clean_text(item.get("source_url") or "https://example.org")
     heading = _article_heading(item, size=size, title_limit=title_limit)
-    quote = _article_quote(item, 220) if include_why else ""
-    inline_quote = quote if include_why and sum(map(ord, _clean_text(item.get("id") or item.get("source_url")))) % 2 == 0 else None
     body = _paragraph_markup(
         _article_source_text(item),
         summary_limit,
-        inline_quote=inline_quote,
-        inline_quote_style=_inline_quote_style(item),
     )
-    why_block = "" if inline_quote else (_quote_markup(item, size=9.8, limit=360) if include_why else "")
+    why_block = _quote_markup(item, size=9.8, limit=360) if include_why else ""
     compact_rule = "\n  #v(2.4mm)\n  #rule()" if not lead else ""
     return f'''#block(width: 100%, breakable: true)[
   {heading}
