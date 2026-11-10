@@ -21,6 +21,10 @@ class SourceResult:
     error: str | None = None
 
 
+def _source_metadata(source: dict) -> dict:
+    return {key: source[key] for key in ("trust_weight", "section", "satire") if key in source}
+
+
 def _source_item_base(source: dict, **values) -> dict:
     item = {
         "source_id": source["id"],
@@ -32,10 +36,17 @@ def _source_item_base(source: dict, **values) -> dict:
         "metrics": {},
     }
     item.update(values)
+    item["metadata"].update(_source_metadata(source))
     return item
 
 
-def collect_source(source: dict, *, now: dt.datetime | None = None) -> SourceResult:
+def _limit_items(items: list[dict], limit: int | None) -> list[dict]:
+    if limit is None:
+        return items
+    return sorted(items, key=lambda item: item.get("published_at") or "", reverse=True)[:limit]
+
+
+def collect_source(source: dict, *, now: dt.datetime | None = None, limit: int | None = None) -> SourceResult:
     source_type = source.get("type")
     source_id = source["id"]
     now = now or dt.datetime.now(dt.timezone.utc)
@@ -46,37 +57,37 @@ def collect_source(source: dict, *, now: dt.datetime | None = None) -> SourceRes
             items = parse_telegram(body, channel, source["url"])
             for item in items:
                 item["source_id"] = source_id
-                item["metadata"].update({"trust_weight": source.get("trust_weight", 0.8)})
-            return SourceResult(source_id, source_type, items)
+                item["metadata"].update(_source_metadata(source))
+            return SourceResult(source_id, source_type, _limit_items(items, limit))
 
         if source_type in {"rss", "atom", "habr"}:
             body = fetch_text(source["url"], headers={"Accept": "application/rss+xml, application/atom+xml, text/xml"})
             items = parse_feed(body, source_id, source_type)
             for item in items:
-                item["metadata"].update({"trust_weight": source.get("trust_weight", 0.8)})
+                item["metadata"].update(_source_metadata(source))
                 item["tags"] = sorted(set(item.get("tags", []) + source.get("topics", [])))
-            return SourceResult(source_id, source_type, items)
+            return SourceResult(source_id, source_type, _limit_items(items, limit))
 
         if source_type == "arxiv":
             params = {
                 "search_query": source.get("search_query", "cat:cs.AI"),
                 "start": "0",
-                "max_results": str(source.get("max_results", 100)),
+                "max_results": str(min(source.get("max_results", 100), limit) if limit is not None else source.get("max_results", 100)),
                 "sortBy": "submittedDate",
                 "sortOrder": "descending",
             }
             url = "https://export.arxiv.org/api/query?" + urllib.parse.urlencode(params)
             body = fetch_text(url, headers={"Accept": "application/atom+xml"})
             items = parse_arxiv(body, source)
-            return SourceResult(source_id, source_type, items)
+            return SourceResult(source_id, source_type, _limit_items(items, limit))
 
         if source_type == "huggingface":
             week = now.strftime("%G-W%V")
-            params = {"week": week, "sort": "trending", "limit": str(source.get("limit", 100))}
+            params = {"week": week, "sort": "trending", "limit": str(min(source.get("limit", 100), limit) if limit is not None else source.get("limit", 100))}
             url = "https://huggingface.co/api/daily_papers?" + urllib.parse.urlencode(params)
             payload = fetch_json(url, headers=_bearer("HF_TOKEN"))
             items = parse_huggingface(payload, source)
-            return SourceResult(source_id, source_type, items)
+            return SourceResult(source_id, source_type, _limit_items(items, limit))
 
         if source_type == "openalex":
             items = []
@@ -84,16 +95,19 @@ def collect_source(source: dict, *, now: dt.datetime | None = None) -> SourceRes
             start = (now - dt.timedelta(days=90)).date().isoformat()
             end = now.date().isoformat()
             for phrase in phrases:
+                remaining = None if limit is None else limit - len(items)
+                if remaining is not None and remaining <= 0:
+                    break
                 params = {
                     "search.semantic": phrase,
                     "filter": f"from_publication_date:{start},to_publication_date:{end}",
-                    "per-page": str(source.get("per_page", 50)),
+                    "per-page": str(min(source.get("per_page", 50), remaining) if remaining is not None else source.get("per_page", 50)),
                     "select": "id,doi,title,publication_date,authorships,primary_topic,cited_by_count,best_oa_location,abstract_inverted_index,type",
                 }
                 url = "https://api.openalex.org/works?" + urllib.parse.urlencode(params)
                 payload = fetch_json(url, headers=_bearer("OPENALEX_API_KEY"))
-                items.extend(parse_openalex(payload, source, phrase))
-            return SourceResult(source_id, source_type, dedupe_items(items))
+                items = _limit_items(dedupe_items(items + parse_openalex(payload, source, phrase)), limit)
+            return SourceResult(source_id, source_type, items)
 
         return SourceResult(source_id, source_type, [], f"unsupported source type: {source_type}")
     except (FetchError, ValueError, KeyError, OSError) as exc:

@@ -16,5 +16,12 @@
   },
   "exclude": [
     "travel agent", "chemical agent", "real estate agent", "agent smith"
-  ]
+  ],
+  "section_targets": {
+    "tech": 8,
+    "salavat": 2,
+    "tottenham": 2,
+    "interesting": 2,
+    "humor": 1
+  }
 }

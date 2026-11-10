@@ -149,12 +149,17 @@ class Store:
         self.db.execute("UPDATE items SET full_text=?, fetched_at=? WHERE id=?", (full_text, now_iso(), item_id))
         self.db.commit()
 
-    def items_since(self, since: str, until: str | None = None) -> list[dict]:
+    def items_since(self, since: str, until: str | None = None, *, item_ids: list[str] | None = None) -> list[dict]:
+        if item_ids == []:
+            return []
         query = "SELECT * FROM items WHERE COALESCE(published_at, first_seen_at) >= ?"
         params: list[str] = [since]
         if until:
             query += " AND COALESCE(published_at, first_seen_at) < ?"
             params.append(until)
+        if item_ids is not None:
+            query += " AND id IN (" + ",".join("?" for _ in item_ids) + ")"
+            params.extend(item_ids)
         query += " ORDER BY COALESCE(published_at, first_seen_at) DESC"
         return [self._row(row) for row in self.db.execute(query, params).fetchall()]
 
@@ -179,6 +184,23 @@ class Store:
             (issue_id, period_start, period_end, json.dumps(payload, ensure_ascii=False), now_iso()),
         )
         self.db.commit()
+
+    def has_issue(self, issue_id: str) -> bool:
+        return self.db.execute("SELECT 1 FROM issues WHERE issue_id=?", (issue_id,)).fetchone() is not None
+
+    def save_collection(self, stats: dict) -> None:
+        current = now_iso()
+        self.db.execute(
+            "INSERT INTO runs(run_id,kind,started_at,finished_at,status,stats_json) VALUES(?,?,?,?,?,?)",
+            ("collect:" + current, "collect", current, current, "complete", json.dumps(stats, ensure_ascii=False)),
+        )
+        self.db.commit()
+
+    def latest_collection_ids(self) -> list[str] | None:
+        row = self.db.execute(
+            "SELECT stats_json FROM runs WHERE kind='collect' AND status='complete' ORDER BY finished_at DESC LIMIT 1"
+        ).fetchone()
+        return json.loads(row[0]).get("item_ids", []) if row else None
 
     @staticmethod
     def _row(row: sqlite3.Row) -> dict:

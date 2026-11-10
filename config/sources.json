@@ -80,6 +80,70 @@
       "topics": ["research", "agents"],
       "trust_weight": 0.9,
       "enabled": true
+    },
+    {
+      "id": "salavat-official",
+      "name": "ХК «Салават Юлаев» — официальный канал",
+      "type": "telegram",
+      "channel": "hcsu61",
+      "url": "https://t.me/s/hcsu61",
+      "section": "salavat",
+      "topics": ["salavat"],
+      "trust_weight": 0.95,
+      "enabled": true
+    },
+    {
+      "id": "tottenham-cfc",
+      "name": "Cartilage Free Captain — Tottenham",
+      "type": "atom",
+      "url": "https://cartilagefreecaptain.sbnation.com/rss/index.xml",
+      "section": "tottenham",
+      "topics": ["tottenham"],
+      "trust_weight": 0.83,
+      "enabled": true
+    },
+    {
+      "id": "anekdot-no-politics",
+      "name": "Анекдот.ру — без политики",
+      "type": "rss",
+      "url": "https://www.anekdot.ru/rss/export_j_non_burning.xml",
+      "section": "humor",
+      "topics": ["humor"],
+      "trust_weight": 0.8,
+      "enabled": true
+    },
+    {
+      "id": "nplus1",
+      "name": "N+1",
+      "type": "rss",
+      "url": "https://nplus1.ru/rss",
+      "section": "interesting",
+      "topics": ["interesting"],
+      "trust_weight": 0.93,
+      "enabled": true
+    },
+    {
+      "id": "moya-planeta",
+      "name": "Моя Планета",
+      "type": "telegram",
+      "channel": "moya_planeta",
+      "url": "https://t.me/s/moya_planeta",
+      "section": "interesting",
+      "topics": ["interesting"],
+      "trust_weight": 0.85,
+      "enabled": true
+    },
+    {
+      "id": "panorama-satire",
+      "name": "Панорама — сатира",
+      "type": "telegram",
+      "channel": "ia_panorama",
+      "url": "https://t.me/s/ia_panorama",
+      "section": "humor",
+      "topics": ["humor"],
+      "satire": true,
+      "trust_weight": 0.8,
+      "enabled": false
     }
   ]
 }

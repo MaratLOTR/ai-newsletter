@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import shutil
+import subprocess
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from pipeline.parsers import parse_feed, parse_telegram
 from pipeline.ranking import combine_score, classify
-from pipeline.render import _clean_article_text, _editorial_plan, to_typst
+from pipeline.render import _balanced_columns, _clean_article_text, _editorial_plan, _excerpt, _measured_plan, _story_markup, to_typst
 from pipeline.storage import Store
 from pipeline.net import FetchError, _validate_public_url
 
@@ -108,12 +111,89 @@ class PipelineTests(unittest.TestCase):
         self.assertNotIn("#image(", rendered)
         self.assertIn("Заголовок с \\\"кавычками\\\" и #символом", rendered)
 
-    def test_editorial_plan_stays_between_ten_and_twelve_pages(self):
-        for remaining_items in (0, 4, 10, 14):
+    def test_editorial_plan_preserves_stories_without_filler(self):
+        for remaining_items in (0, 1, 4, 7, 10, 14):
             items = [{"id": str(index)} for index in range(remaining_items)]
-            page_count = 1 + len(_editorial_plan(items))
-            self.assertGreaterEqual(page_count, 10)
+            pages = _editorial_plan(items)
+            page_count = 1 + len(pages)
             self.assertLessEqual(page_count, 12)
+            self.assertEqual([item for page in pages for item in page["items"]], items)
+            self.assertTrue(all(1 <= len(page["items"]) <= 4 for page in pages))
+        self.assertEqual(_editorial_plan([]), [])
+
+    def test_short_stories_share_pages_without_isolated_single_story(self):
+        items = [{"id": str(index), "summary_ru": "Короткая заметка. " * 20} for index in range(4)]
+        self.assertEqual([len(page["items"]) for page in _editorial_plan(items)], [4])
+        long = [{"summary_ru": "Подробный материал. " * 100} for _ in range(2)]
+        self.assertEqual([len(page["items"]) for page in _editorial_plan(long + items)], [2, 4])
+
+    def test_column_balancing_preserves_sentence_order(self):
+        copy = "Первое короткое предложение. Второе предложение заметно длиннее первого. Третье предложение. Последняя фраза."
+        columns = _balanced_columns(copy, 3)
+        self.assertEqual(" ".join(columns), copy)
+        self.assertEqual(len(columns), 3)
+        self.assertTrue(all(columns))
+        self.assertEqual(_balanced_columns("Одна фраза.", 3), ["Одна фраза."])
+        self.assertEqual(_balanced_columns("", 3), [])
+
+    def test_excerpt_stops_at_sentence_boundary(self):
+        self.assertEqual(_excerpt("Короткая фраза. Следующее предложение длиннее.", 25), "Короткая фраза.")
+
+    def test_newspaper_flow_balances_a_long_sentence_without_losing_text(self):
+        copy = "Короткое начало. " + "очень длинное предложение " * 50 + "завершается здесь."
+        columns = _balanced_columns(copy, 3, sentence_boundaries=False)
+        self.assertEqual(" ".join(columns), copy)
+        self.assertLess(max(map(len, columns)) - min(map(len, columns)), 50)
+
+    def test_newspaper_prefers_russian_copy_to_raw_paper(self):
+        issue = {"items": [{
+            "headline_ru": "Заголовок", "summary_ru": "Русская аннотация.",
+            "full_text": "Raw English paper that must not replace the summary.",
+        }]}
+        rendered = to_typst(issue)
+        self.assertIn("Русская аннотация.", rendered)
+        self.assertNotIn("Raw English paper", rendered)
+        self.assertNotIn("SCORE", rendered)
+
+    def test_layout_budget_preserves_the_entire_joke(self):
+        copy = "Шутка продолжается. " * 28 + "Здесь находится последняя смешная фраза."
+        self.assertLessEqual(len(copy), 650)
+        story = _story_markup({"section": "humor", "headline_ru": "Анекдот дня", "summary_ru": copy}, body_limit=550, copy_scale=0.8)
+        self.assertIn("Здесь находится последняя смешная фраза.", story)
+
+    @unittest.skipUnless(shutil.which("typst"), "Typst is required for layout integration checks")
+    def test_newspaper_compiles_without_extra_pages_for_long_copy(self):
+        for count, short in ((0, False), (1, False), (4, True), (5, True), (8, False), (15, False)):
+            with self.subTest(stories=count, short=short), tempfile.TemporaryDirectory() as temp:
+                items = [{
+                    "id": str(index),
+                    "section": ("research", "engineering", "news")[index % 3],
+                    "headline_ru": 'Архитектура "AI-агентов" и #инструментов: воспроизводимость длительных вычислений, управление контекстом и проверка результатов на практике',
+                    "deck_ru": "Подробный разбор архитектуры, проверки результатов и управления контекстом. " * 4,
+                    "summary_ru": "Агент использует инструменты и проверяет результаты перед завершением задачи. Система сохраняет контекст и позволяет воспроизвести эксперимент. " * (6 if short else 30),
+                    "why_it_matters_ru": "Подход помогает воспроизводить результаты и сравнивать системы. Инженеры могут проверить поведение агента на одинаковых задачах. " * 8,
+                    "limitations_ru": ["Результаты требуют проверки в других условиях и на независимом наборе задач. " * 3],
+                    "source_name": 'Источник с "кавычками" и #символом',
+                    "source_url": "https://example.org/paper",
+                } for index in range(count)]
+                issue = {"issue_id": "2026-W39", "period_end": "2026-09-27", "items": items}
+                path = Path(temp)
+                source = path / "issue.typ"
+                plan = _measured_plan(issue, shutil.which("typst"))
+                self.assertEqual([item for page in plan for item in page["items"]], items[1:])
+                self.assertTrue(all(page["height_mm"] <= 273 for page in plan))
+                source.write_text(to_typst(issue, page_plan=plan), encoding="utf-8")
+                result = subprocess.run(
+                    [shutil.which("typst"), "compile", str(source), str(path / "page-{p}.svg")],
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                pages = list(path.glob("page-*.svg"))
+                self.assertEqual(len(pages), 1 + len(plan))
+                for page in pages:
+                    dimensions = ET.parse(page).getroot().attrib
+                    self.assertAlmostEqual(float(dimensions["width"].removesuffix("pt")), 595.276, delta=0.1)
+                    self.assertAlmostEqual(float(dimensions["height"].removesuffix("pt")), 841.89, delta=0.1)
 
     def test_article_cleaner_removes_scraped_navigation_and_urls(self):
         item = {"source_url": "https://arxiv.org/abs/1234.5678"}
