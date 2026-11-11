@@ -1,0 +1,9 @@
+{
+  "name": "agent-times-postext-prototype",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "postext": "1.73.0",
+    "postext-pdf": "1.73.0"
+  }
+}

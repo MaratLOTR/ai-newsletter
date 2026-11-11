@@ -1,0 +1,8 @@
+**
+!Dockerfile
+!package.json
+!*.mjs
+!issue.md
+!edition.md
+!fonts/
+!fonts/*.ttf

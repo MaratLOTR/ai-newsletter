@@ -1,0 +1,20 @@
+services:
+  render:
+    image: newsletter-postext:1.73.0
+    build: .
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 768m
+    cpus: 1.0
+    pids_limit: 64
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    volumes:
+      - ./output:/output
+  render-auto:
+    extends: render
+    command: [node, render.mjs, --auto, /input/latest.json]
+    volumes:
+      - ../output/issues/postext-auto:/input:ro
