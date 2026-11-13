@@ -8,10 +8,13 @@ from __future__ import annotations
 
 import json
 import ipaddress
+import http.client
+import socket
+import ssl
 import time
 from dataclasses import dataclass
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urljoin, urldefrag
 from urllib.request import Request, urlopen
 
 
@@ -126,3 +129,67 @@ def fetch_json(url: str, **kwargs):
         return json.loads(body.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise FetchError(f"invalid JSON from {url}") from exc
+
+
+def fetch_public(url: str, *, max_bytes: int = 8 * 1024 * 1024) -> Response:
+    """Bounded image/page fetch; pin connections to checked public DNS answers.
+
+    Redirects are followed manually so every destination is checked before
+    connecting. No ambient proxy or credentials are sent to image hosts.
+    """
+    for attempt in range(2):
+        current = urldefrag(url)[0]
+        try:
+            for hop in range(6):
+                _validate_public_url(current)
+                parsed = urlparse(current)
+                if parsed.username is not None or parsed.password is not None:
+                    raise FetchError("credentials in image URL are not supported")
+                port = parsed.port or (443 if parsed.scheme == "https" else 80)
+                answers = socket.getaddrinfo(parsed.hostname, port, type=socket.SOCK_STREAM)
+                addresses = [ipaddress.ip_address(row[4][0]) for row in answers]
+                if not addresses or any(not address.is_global or address.is_reserved or address.is_multicast for address in addresses):
+                    raise FetchError(f"non-public DNS address blocked: {parsed.hostname}")
+                family, kind, proto, _, address = answers[0]
+                connection = http.client.HTTPConnection(parsed.hostname, port, timeout=10)
+                try:
+                    sock = socket.socket(family, kind, proto)
+                    connection.sock = sock
+                    sock.settimeout(10)
+                    sock.connect(address)
+                    if parsed.scheme == "https":
+                        connection.sock = ssl.create_default_context().wrap_socket(sock, server_hostname=parsed.hostname)
+                    target = parsed.path or "/"
+                    if parsed.query:
+                        target += "?" + parsed.query
+                    connection.request("GET", target, headers={
+                        "User-Agent": "TheAgentTimesCollector/0.1",
+                        "Accept": "image/png,image/jpeg,image/webp,text/html;q=0.5,*/*;q=0.1",
+                        "Accept-Encoding": "identity",
+                    })
+                    response = connection.getresponse()
+                    if response.status in {301, 302, 303, 307, 308}:
+                        location = response.getheader("Location")
+                        if not location or hop == 5:
+                            raise FetchError("invalid or excessive image redirect")
+                        current = urldefrag(urljoin(current, location))[0]
+                        continue
+                    if response.status == 429 or response.status >= 500:
+                        raise OSError(f"HTTP {response.status}")
+                    if response.status != 200:
+                        raise FetchError(f"HTTP {response.status} for {current}")
+                    length = response.getheader("Content-Length")
+                    if length and int(length) > max_bytes:
+                        raise FetchError("image/page response too large")
+                    body = response.read(max_bytes + 1)
+                    if len(body) > max_bytes:
+                        raise FetchError("image/page response too large")
+                    return Response(current, response.status, dict((k.lower(), v) for k, v in response.getheaders()), body)
+                finally:
+                    connection.close()
+        except (OSError, http.client.HTTPException) as exc:
+            if attempt:
+                raise FetchError(f"image/page network error: {exc}") from exc
+        except ValueError as exc:
+            raise FetchError(f"invalid image/page URL or response: {exc}") from exc
+    raise FetchError("image/page fetch failed")

@@ -77,7 +77,13 @@
   context {
     for (i, shape) in shapes.enumerate() {
       let size = measure(article(shape))
-      [#metadata((id: i, width: size.width / 1mm, height: size.height / 1mm)) <shape>]
+      let side-gap = if shape.image_mode == "side" {
+        let half = (shape.width * 1mm - 4mm) / 2
+        let body-height = measure(block(width: half)[#copy(shape.groups)]).height
+        let photo-height = measure(block(width: half)[#photo(issue.articles.at(shape.article), shape)]).height
+        calc.abs(body-height - photo-height) / 1mm
+      } else { 0 }
+      [#metadata((id: i, width: size.width / 1mm, height: size.height / 1mm, side_gap: side-gap)) <shape>]
     }
     for first in (true, false) {
       [#metadata((first: first, height: measure(header(first)).height / 1mm)) <header>]

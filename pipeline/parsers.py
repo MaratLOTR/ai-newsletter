@@ -10,6 +10,7 @@ from urllib.parse import urljoin
 from xml.etree import ElementTree
 
 from .text import clean_html, extract_urls, truncate
+from .images import candidate, html_images, unique_candidates
 
 try:  # Optional tolerant parser for malformed real-world feeds.
     import feedparser
@@ -50,7 +51,63 @@ def _child_text(node, names: set[str]) -> str:
     return ""
 
 
+def _entry_images(entry, page_url):
+    values = []
+    for media in entry.get('media_content', []) + entry.get('media_thumbnail', []):
+        if media.get('medium') not in (None, '', 'image') or (media.get('type') and not media['type'].startswith('image/')):
+            continue
+        values.append(candidate(media.get('url'), page_url,
+                                media.get('description') or entry.get('media_description', ''),
+                                entry.get('media_credit', [{}])[0].get('content', '') if entry.get('media_credit') else ''))
+    for link in entry.get('links', []):
+        if link.get('rel') == 'enclosure' and link.get('type', '').startswith('image/'):
+            values.append(candidate(link.get('href'), page_url))
+    for content in entry.get('content', []):
+        values.extend(html_images(content.get('value', ''), page_url))
+    values.extend(html_images(entry.get('summary') or entry.get('description') or '', page_url))
+    return unique_candidates(values)
+
+
+def _xml_images(node, page_url):
+    values = []
+    for child in node.iter():
+        name = _local_name(child.tag)
+        media = child.tag.startswith('{http://search.yahoo.com/mrss/}')
+        if media and name in {'content', 'thumbnail'}:
+            kind = child.attrib.get('type', '')
+            if child.attrib.get('medium', 'image') == 'image' and (not kind or kind.startswith('image/')):
+                parent = next((p for p in node.iter() if child in list(p)), node)
+                def media_text(element, names):
+                    return next((' '.join(n.itertext()).strip() for n in element.iter()
+                                 if n.tag.startswith('{http://search.yahoo.com/mrss/}')
+                                 and _local_name(n.tag) in names), '')
+                caption = media_text(child, {'description', 'title'}) or media_text(parent, {'description', 'title'})
+                credit = media_text(child, {'credit'}) or media_text(parent, {'credit'})
+                values.append(candidate(child.attrib.get('url'), page_url, clean_html(caption)[0], credit))
+        elif name in {'enclosure', 'link'} and (name == 'enclosure' or child.attrib.get('rel') == 'enclosure'):
+            if child.attrib.get('type', '').startswith('image/'):
+                values.append(candidate(child.attrib.get('url') or child.attrib.get('href'), page_url))
+    for child in node:
+        if _local_name(child.tag) in {'description', 'summary', 'content', 'encoded'} and not child.tag.startswith('{http://search.yahoo.com/mrss/}'):
+            raw = (child.text or '') + ''.join(ElementTree.tostring(n, encoding='unicode') for n in child)
+            values.extend(html_images(raw, page_url))
+    return unique_candidates(values)
+
+
+def _article_link(node):
+    return next((child.attrib.get('href') or (child.text or '').strip()
+                 for child in node if _local_name(child.tag) == 'link'
+                 and child.attrib.get('rel', 'alternate') == 'alternate'), '')
+
+
 def parse_feed(body: str, source_id: str, source_type: str = "rss") -> list[dict]:
+    # feedparser flattens some Media RSS captions into the article summary.
+    # Preserve attachment captions from valid XML, retaining its tolerant path.
+    try:
+        root = ElementTree.fromstring(body)
+    except ElementTree.ParseError:
+        root = None
+    xml_entries = {_article_link(n): n for n in root.iter() if _local_name(n.tag) in {'item', 'entry'}} if root is not None else {}
     if feedparser is not None:
         parsed = feedparser.parse(body)
         if parsed.entries:
@@ -64,6 +121,9 @@ def parse_feed(body: str, source_id: str, source_type: str = "rss") -> list[dict
                 raw = entry.get("summary") or entry.get("description") or ""
                 summary, embedded_links = clean_html(raw, base_url=link or None)
                 tags = [tag.get("term", "") for tag in entry.get("tags", []) if tag.get("term")]
+                images = _entry_images(entry, link)
+                if link in xml_entries:
+                    images = unique_candidates(_xml_images(xml_entries[link], link) + images)
                 result.append({
                     "source_id": source_id,
                     "source_type": source_type,
@@ -75,11 +135,12 @@ def parse_feed(body: str, source_id: str, source_type: str = "rss") -> list[dict
                     "tags": tags,
                     "published_at": parse_date(entry.get("published") or entry.get("updated")),
                     "outbound_urls": sorted(set(links + embedded_links + extract_urls(summary))),
-                    "metadata": {},
+                    "metadata": {"image_candidates": images},
                 })
             if result:
                 return result
-    root = ElementTree.fromstring(body)
+    if root is None:
+        root = ElementTree.fromstring(body)
     nodes = [node for node in root.iter() if _local_name(node.tag) in {"item", "entry"}]
     result: list[dict] = []
     for node in nodes:
@@ -92,7 +153,7 @@ def parse_feed(body: str, source_id: str, source_type: str = "rss") -> list[dict
                 href = child.attrib.get("href") or (child.text or "").strip()
                 if href:
                     links.append(href)
-        link = links[0] if links else ""
+        link = _article_link(node)
         raw = _child_text(node, {"description", "summary", "content", "encoded"})
         summary, embedded_links = clean_html(raw, base_url=link or None)
         authors = _child_text(node, {"creator", "author", "name"})
@@ -115,7 +176,7 @@ def parse_feed(body: str, source_id: str, source_type: str = "rss") -> list[dict
                 "tags": categories,
                 "published_at": parse_date(published),
                 "outbound_urls": sorted(set(links + embedded_links + extract_urls(summary))),
-                "metadata": {},
+                "metadata": {"image_candidates": _xml_images(node, link)},
             }
         )
     return result
@@ -163,8 +224,12 @@ class TelegramParser(HTMLParser):
                     "views": 0,
                     "reactions": 0,
                     "published_at": None,
-                    "metadata": {"channel": self.channel},
+                    "metadata": {"channel": self.channel, "image_candidates": []},
                 }
+            if self.current and attrs_dict.get('data-post'):
+                post = attrs_dict['data-post']
+                self.current['external_id'] = post.rsplit('/', 1)[-1]
+                self.current['canonical_url'] = f'https://t.me/{post}'
         # These semantic classes are used on divs, spans and anchors in
         # different Telegram page revisions. Capture them independently of
         # the concrete HTML tag.
@@ -181,6 +246,12 @@ class TelegramParser(HTMLParser):
             self.capture_depth = self.div_depth
             self.capture_parts = []
         if self.current and tag == "a":
+            if "tgme_widget_message_photo_wrap" in classes:
+                match = re.search(r"background-image\s*:\s*url\(\s*(['\"]?)(.*?)\1\s*\)", attrs_dict.get('style', ''), re.I)
+                if match:
+                    value = candidate(match.group(2), self.current['canonical_url'] or self.page_url)
+                    if value:
+                        self.current['metadata']['image_candidates'].append(value)
             href = attrs_dict.get("href")
             if href:
                 self.current_anchor = href
@@ -249,6 +320,9 @@ def parse_telegram(body: str, channel: str, page_url: str) -> list[dict]:
     parser = TelegramParser(channel, page_url)
     parser.feed(body)
     for item in parser.messages:
+        item['metadata']['image_candidates'] = unique_candidates(item['metadata']['image_candidates'])
+        for image in item['metadata']['image_candidates']:
+            image['page_url'] = item['canonical_url'] or page_url
         item["source_id"] = f"telegram-{channel}"
         item["source_type"] = "telegram"
         item["metrics"] = {"views": item.pop("views", 0), "reactions": item.pop("reactions", 0)}

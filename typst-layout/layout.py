@@ -5,9 +5,11 @@ import argparse
 import datetime as dt
 import json
 import math
+import logging
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 from zoneinfo import ZoneInfo
 
 from ortools.sat.python import cp_model
@@ -17,6 +19,10 @@ GAP = 4.0
 WIDTH = 190.0
 BOTTOM = 267.0  # A4 content height 277 mm, with 10 mm reserved for the footer.
 SCALE = 10  # CP-SAT works in integer tenths of a millimetre.
+
+
+class LayoutInfeasible(RuntimeError):
+    """The measured articles cannot fit the configured page limit."""
 
 
 def units(mm):
@@ -53,6 +59,12 @@ def from_pipeline(issue):
                        priority=max(1, 10 - index), required=True)
         if item.get('deck_ru'):
             article['deck'] = item['deck_ru']
+        if isinstance(item.get('image'), dict) and item['image'].get('path'):
+            image = item['image']
+            article['image'] = image['path']
+            caption = image.get('caption', '').strip()
+            credit = image.get('credit', '').strip()
+            article['caption'] = '. '.join(part for part in (caption, credit) if part) or f"Фото: {item['source_name']}"
         articles.append(article)
     return dict(date=timestamp.astimezone(ZoneInfo('Asia/Yekaterinburg')).strftime('%d.%m.%Y'),
                 number=issue['issue_id'], articles=articles)
@@ -94,7 +106,17 @@ def load_issue(path, *, pipeline_format=False):
             if not isinstance(a['image'], str) or not a['image'].strip():
                 raise ValueError('image must be a nonempty path string')
             image = (path.parent / a['image']).resolve()
+            if pipeline_format and (Path(a['image']).is_absolute() or not image.is_relative_to(path.parent.resolve())):
+                logging.warning('Skipping nonportable collector image: %s', a['id'])
+                a.pop('image')
+                a.pop('caption', None)
+                continue
             if not image.is_file():
+                if pipeline_format:
+                    logging.warning('Skipping missing collector image: %s', a['id'])
+                    a.pop('image')
+                    a.pop('caption', None)
+                    continue
                 raise ValueError(f'Image not found: {image}')
             a['image'] = str(image)
     return issue
@@ -183,6 +205,8 @@ def measure(issue, shapes, build):
         if abs(row['width'] - shape['width']) > .02 or row['height'] <= 0:
             raise RuntimeError('Unexpected Typst measurement')
     headers = typst('query', build, '<header>')
+    # A short photo beside a long column leaves a large empty rectangle.
+    shapes[:] = [shape for shape, row in zip(shapes, measured) if row.get('side_gap', 0) <= 15]
     dump(build / 'shapes.json', shapes)
     return {row['first']: row['height'] for row in headers}
 
@@ -282,7 +306,8 @@ def solve(issue, shapes, headers, lead, max_pages, seconds):
     solver.parameters.num_search_workers = 4
     status = solver.solve(model)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-        raise RuntimeError(f'No layout: {solver.status_name(status)}. Increase --max-pages or supply an editorial short_body; text is never clipped.')
+        error = LayoutInfeasible if status == cp_model.INFEASIBLE else RuntimeError
+        raise error(f'No layout: {solver.status_name(status)}. Increase --max-pages or supply an editorial short_body; text is never clipped.')
     primary_status = solver.status_name(status)
     primary_value = round(solver.objective_value)
     selected_entries = [(e, solver.value(e[1])) for e in entries if solver.boolean_value(e[0])]
@@ -354,6 +379,52 @@ def verify_render(plan, shapes, actual):
             raise ValueError(f'Rendered geometry differs for article {shape["article"]}: {row}')
 
 
+def preflight_images(issue):
+    skipped = []
+    with tempfile.TemporaryDirectory(prefix='newspaper-images-') as folder:
+        probe = Path(folder) / 'image.typ'
+        for article in issue['articles']:
+            if not article.get('image'):
+                continue
+            probe.write_text('#set page(width: 10mm, height: 10mm, margin: 0pt)\n'
+                             f'#image({json.dumps(article["image"])}, width: 10mm, height: 10mm)')
+            try:
+                result = subprocess.run(['typst', 'compile', str(probe), str(Path(folder) / 'image.pdf'), '--root', '/'],
+                                        capture_output=True, text=True, timeout=15)
+                if result.returncode == 0 and 'warning:' not in result.stderr:
+                    continue
+            except subprocess.TimeoutExpired:
+                pass
+            logging.warning('Skipping undecodable collector image: %s', article['id'])
+            skipped.append(article['id'])
+            article.pop('image')
+            article.pop('caption', None)
+    return skipped
+
+
+def compose(issue, build, max_pages, seconds):
+    images = [a['id'] for a in issue['articles'] if a.get('image')]
+    shapes, lead = make_shapes(issue)
+    headers = measure(issue, shapes, build)
+    fallback = False
+    try:
+        plan = solve(issue, shapes, headers, lead, max_pages, seconds)
+    except LayoutInfeasible:
+        if not images:
+            raise
+        logging.warning('Images do not fit page limit; retrying with complete text and no images')
+        fallback = True
+        for article in issue['articles']:
+            article.pop('image', None)
+            article.pop('caption', None)
+        shapes, lead = make_shapes(issue)
+        headers = measure(issue, shapes, build)
+        plan = solve(issue, shapes, headers, lead, max_pages, seconds)
+    plan['image_fallback'] = fallback
+    plan['images_removed_for_fit'] = images if fallback else []
+    return plan, shapes, headers
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('issue', type=Path)
@@ -368,9 +439,9 @@ def main():
     build.mkdir(parents=True, exist_ok=True)
     (build / 'verification.json').unlink(missing_ok=True)
     issue = load_issue(args.issue.resolve(), pipeline_format=args.pipeline_issue)
-    shapes, lead = make_shapes(issue)
-    headers = measure(issue, shapes, build)
-    plan = solve(issue, shapes, headers, lead, args.max_pages, args.seconds)
+    skipped = preflight_images(issue) if args.pipeline_issue else []
+    plan, shapes, headers = compose(issue, build, args.max_pages, args.seconds)
+    plan['images_skipped_decode'] = skipped
     validate_plan(issue, shapes, headers, plan)
     dump(build / 'plan.json', plan)
     typst('compile', build)

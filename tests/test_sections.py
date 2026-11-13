@@ -17,6 +17,11 @@ from test_collection import article
 
 
 class SectionTests(unittest.TestCase):
+    def setUp(self):
+        images = patch("pipeline.main.obtain_image", return_value=None)
+        self.images = images.start()
+        self.addCleanup(images.stop)
+
     def test_only_mens_first_teams_pass_sports_filter(self):
         for section in ("salavat", "tottenham"):
             for title in ("Spurs Women sign a player", "Tottenham Women's team", "Тоттенхэм: женская команда", "Состав U-21", "Молодёжная команда выиграла", "Новости Агидели"):

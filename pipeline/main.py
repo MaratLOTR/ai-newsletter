@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 
 from .net import FetchError, fetch_bytes, fetch_text
+from .images import obtain_image
 from .ranking import PERSONAL_SECTIONS, SPORTS_SECTIONS, combine_score, deepseek_score, classify, sports_team_excluded
 from .render import write_issue, write_newspaper
 from .sources import collect_source
@@ -254,6 +255,12 @@ def build(config_path: str | Path, topic_path: str | Path, db_path: str | Path, 
         final_items.sort(key=lambda item: float(item["score"].get("total", 0)), reverse=True)
         for rank, item in enumerate(final_items, 1):
             item["rank"] = rank
+        # Download only accepted stories; image discovery must not affect scoring.
+        originals = {item['id']: item for item in selected}
+        for item in final_items:
+            image = obtain_image(originals[item['id']], output_dir)
+            if image:
+                item['image'] = image
         shortage = max_items - len(final_items)
         if shortage:
             logging.warning(

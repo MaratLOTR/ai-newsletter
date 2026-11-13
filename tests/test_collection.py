@@ -26,6 +26,11 @@ def article(name: str, source: str = "source") -> dict:
 
 
 class CollectionTests(unittest.TestCase):
+    def setUp(self):
+        images = patch("pipeline.main.obtain_image", return_value=None)
+        self.images = images.start()
+        self.addCleanup(images.stop)
+
     def test_total_budget_is_shared_across_all_eight_sources(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -84,10 +89,15 @@ class CollectionTests(unittest.TestCase):
             store.save_score(new_id, "deepseek", score)
             store.save_collection({"item_ids": [new_id]})
             store.close()
+            self.images.return_value = dict(path='assets/photo.jpg', url='https://example.org/photo.jpg',
+                                            page_url='https://example.org/new', caption='', credit='', width=400, height=300)
             with patch.dict(os.environ, {}, clear=True), patch("pipeline.main.write_issue"), patch("pipeline.main.deepseek_score") as model:
                 issue = build(config, topics, db_path, root / "issues")
                 self.assertEqual([item["id"] for item in issue["items"]], [new_id])
                 self.assertEqual(issue["run_stats"]["candidates"], 1)
+                self.images.assert_called_once()
+                self.assertEqual(self.images.call_args.args[0]['id'], new_id)
+                self.assertEqual(issue['items'][0]['image'], self.images.return_value)
                 model.assert_not_called()
                 with patch("pipeline.main.collect_source", return_value=SourceResult("source", "rss", [])):
                     self.assertEqual(collect(config, db_path)["items"], 0)
