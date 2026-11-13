@@ -1,0 +1,12 @@
+**
+!typst-layout/
+!typst-layout/*.py
+!typst-layout/*.typ
+!typst-layout/example.json
+!typst-layout/Dockerfile
+!postext-prototype/
+!postext-prototype/fonts/
+!postext-prototype/fonts/*.ttf
+!ai_newspaper_demo_full/
+!ai_newspaper_demo_full/assets/
+!ai_newspaper_demo_full/assets/**

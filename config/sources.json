@@ -6,7 +6,11 @@
       "type": "telegram",
       "channel": "data_secrets",
       "url": "https://t.me/s/data_secrets",
-      "topics": ["agents", "research", "engineering"],
+      "topics": [
+        "agents",
+        "research",
+        "engineering"
+      ],
       "trust_weight": 0.84,
       "enabled": true
     },
@@ -16,7 +20,10 @@
       "type": "telegram",
       "channel": "t0digital",
       "url": "https://t.me/s/t0digital",
-      "topics": ["engineering", "backend"],
+      "topics": [
+        "engineering",
+        "backend"
+      ],
       "trust_weight": 0.82,
       "enabled": true
     },
@@ -26,7 +33,10 @@
       "type": "telegram",
       "channel": "mustwatch",
       "url": "https://t.me/s/mustwatch",
-      "topics": ["ai", "research"],
+      "topics": [
+        "ai",
+        "research"
+      ],
       "trust_weight": 0.78,
       "enabled": true
     },
@@ -35,7 +45,11 @@
       "name": "Хабр — лучшие за неделю",
       "type": "habr",
       "url": "https://habr.com/ru/rss/best/weekly/?fl=ru&with_hubs=true&with_tags=true&limit=100",
-      "topics": ["engineering", "backend", "python"],
+      "topics": [
+        "engineering",
+        "backend",
+        "python"
+      ],
       "trust_weight": 0.88,
       "enabled": true
     },
@@ -44,7 +58,11 @@
       "name": "Хабр — все публикации",
       "type": "habr",
       "url": "https://habr.com/ru/rss/all/all/?fl=ru&with_hubs=true&with_tags=true&limit=100",
-      "topics": ["engineering", "backend", "python"],
+      "topics": [
+        "engineering",
+        "backend",
+        "python"
+      ],
       "trust_weight": 0.84,
       "enabled": true
     },
@@ -54,7 +72,10 @@
       "type": "arxiv",
       "search_query": "(cat:cs.AI OR cat:cs.CL OR cat:cs.LG OR cat:cs.MA OR cat:cs.RO OR cat:cs.SE) AND (all:agent OR all:agentic OR all:reasoning OR all:planning OR all:memory OR all:tool)",
       "max_results": 100,
-      "topics": ["agents", "research"],
+      "topics": [
+        "agents",
+        "research"
+      ],
       "trust_weight": 0.95,
       "enabled": true
     },
@@ -63,7 +84,10 @@
       "name": "Hugging Face Daily Papers",
       "type": "huggingface",
       "limit": 100,
-      "topics": ["research", "agents"],
+      "topics": [
+        "research",
+        "agents"
+      ],
       "trust_weight": 0.86,
       "enabled": true
     },
@@ -77,7 +101,10 @@
         "AI agent memory and retrieval"
       ],
       "per_page": 50,
-      "topics": ["research", "agents"],
+      "topics": [
+        "research",
+        "agents"
+      ],
       "trust_weight": 0.9,
       "enabled": true
     },
@@ -88,7 +115,9 @@
       "channel": "hcsu61",
       "url": "https://t.me/s/hcsu61",
       "section": "salavat",
-      "topics": ["salavat"],
+      "topics": [
+        "salavat"
+      ],
       "trust_weight": 0.95,
       "enabled": true
     },
@@ -98,7 +127,9 @@
       "type": "atom",
       "url": "https://cartilagefreecaptain.sbnation.com/rss/index.xml",
       "section": "tottenham",
-      "topics": ["tottenham"],
+      "topics": [
+        "tottenham"
+      ],
       "trust_weight": 0.83,
       "enabled": true
     },
@@ -108,7 +139,9 @@
       "type": "rss",
       "url": "https://www.anekdot.ru/rss/export_j_non_burning.xml",
       "section": "humor",
-      "topics": ["humor"],
+      "topics": [
+        "humor"
+      ],
       "trust_weight": 0.8,
       "enabled": true
     },
@@ -118,7 +151,9 @@
       "type": "rss",
       "url": "https://nplus1.ru/rss",
       "section": "interesting",
-      "topics": ["interesting"],
+      "topics": [
+        "interesting"
+      ],
       "trust_weight": 0.93,
       "enabled": true
     },
@@ -129,7 +164,9 @@
       "channel": "moya_planeta",
       "url": "https://t.me/s/moya_planeta",
       "section": "interesting",
-      "topics": ["interesting"],
+      "topics": [
+        "interesting"
+      ],
       "trust_weight": 0.85,
       "enabled": true
     },
@@ -140,9 +177,164 @@
       "channel": "ia_panorama",
       "url": "https://t.me/s/ia_panorama",
       "section": "humor",
-      "topics": ["humor"],
+      "topics": [
+        "humor"
+      ],
       "satire": true,
       "trust_weight": 0.8,
+      "enabled": false
+    },
+    {
+      "id": "langchain-blog",
+      "name": "LangChain Blog",
+      "type": "rss",
+      "url": "https://www.langchain.com/blog/rss.xml",
+      "topics": [
+        "agents",
+        "engineering",
+        "research"
+      ],
+      "trust_weight": 0.91,
+      "enabled": false
+    },
+    {
+      "id": "simon-willison-entries",
+      "name": "Simon Willison — long-form blog",
+      "type": "atom",
+      "url": "https://simonwillison.net/atom/entries/",
+      "topics": [
+        "agents",
+        "engineering",
+        "python"
+      ],
+      "trust_weight": 0.93,
+      "enabled": false
+    },
+    {
+      "id": "martin-fowler",
+      "name": "Martin Fowler",
+      "type": "atom",
+      "url": "https://martinfowler.com/feed.atom",
+      "topics": [
+        "engineering",
+        "backend",
+        "agents"
+      ],
+      "trust_weight": 0.94,
+      "enabled": false
+    },
+    {
+      "id": "openai-engineering",
+      "name": "OpenAI Engineering",
+      "type": "rss",
+      "url": "https://openai.com/news/engineering/rss.xml",
+      "topics": [
+        "engineering",
+        "research",
+        "agents"
+      ],
+      "trust_weight": 0.93,
+      "enabled": false
+    },
+    {
+      "id": "deepmind-blog",
+      "name": "Google DeepMind Blog",
+      "type": "rss",
+      "url": "https://deepmind.google/blog/rss.xml",
+      "topics": [
+        "research",
+        "agents"
+      ],
+      "trust_weight": 0.94,
+      "enabled": false
+    },
+    {
+      "id": "huggingface-blog",
+      "name": "Hugging Face Blog",
+      "type": "rss",
+      "url": "https://huggingface.co/blog/feed.xml",
+      "topics": [
+        "research",
+        "engineering",
+        "agents"
+      ],
+      "trust_weight": 0.9,
+      "enabled": false
+    },
+    {
+      "id": "cloudflare-blog",
+      "name": "Cloudflare Engineering Blog",
+      "type": "rss",
+      "url": "https://blog.cloudflare.com/rss",
+      "topics": [
+        "engineering",
+        "backend",
+        "agents"
+      ],
+      "trust_weight": 0.93,
+      "enabled": false
+    },
+    {
+      "id": "netflix-techblog",
+      "name": "Netflix TechBlog",
+      "type": "rss",
+      "url": "https://medium.com/feed/netflix-techblog",
+      "topics": [
+        "engineering",
+        "backend",
+        "research"
+      ],
+      "trust_weight": 0.93,
+      "enabled": false
+    },
+    {
+      "id": "real-python",
+      "name": "Real Python",
+      "type": "atom",
+      "url": "https://realpython.com/atom.xml",
+      "topics": [
+        "python",
+        "backend",
+        "engineering"
+      ],
+      "trust_weight": 0.89,
+      "enabled": false
+    },
+    {
+      "id": "selectel-academy",
+      "name": "Selectel — Академия",
+      "type": "rss",
+      "url": "https://selectel.ru/blog/feed/",
+      "topics": [
+        "backend",
+        "engineering",
+        "python"
+      ],
+      "trust_weight": 0.84,
+      "enabled": false
+    },
+    {
+      "id": "quanta-magazine",
+      "name": "Quanta Magazine",
+      "type": "rss",
+      "url": "https://www.quantamagazine.org/feed/",
+      "section": "interesting",
+      "topics": [
+        "interesting"
+      ],
+      "trust_weight": 0.93,
+      "enabled": false
+    },
+    {
+      "id": "xkcd-comics",
+      "name": "xkcd",
+      "type": "rss",
+      "url": "https://www.xkcd.com/rss.xml",
+      "section": "humor",
+      "topics": [
+        "humor"
+      ],
+      "trust_weight": 0.9,
       "enabled": false
     }
   ]

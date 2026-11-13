@@ -1,0 +1,90 @@
+{
+  "date": "12 НОЯБРЯ 2026",
+  "number": "01",
+  "articles": [
+    {
+      "id": "article-1",
+      "title": "SkillOpt: контролируемая оптимизация навыков агентов в текстовом пространстве",
+      "deck": "Авторы предлагают обучать навыки агента как внешнее состояние замороженной модели: отдельная модель-оптимизатор вносит ограниченные правки в документ навыка, принимая их только при строгом улучшении валидации.",
+      "body": "Frontier language models are increasingly deployed as agents, from single-prompt callers to multi-step execution harnesses with tools, files, and verifiers. In such settings, domain adaptation is no longer only about model weights or prompts: it also requires improving the procedures by which the agent gathers evidence, calls tools, follows domain conventions, and formats outputs.\n\nAgent skills provide a natural interface for this procedural adaptation: a skill is a portable natural-language artifact that packages procedures, domain heuristics, tool policies, output constraints, and failure modes, letting a frozen agent adapt through external text.\n\nIf the recurring object of adaptation is the agent’s procedure, the skill document itself should be trainable. Yet weight adaptation is often unavailable for closed frontier models and expensive for open ones, while manually written or one-shot skills are brittle under a target domain or harness.\n\nRecent systems convert execution experience into reusable textual artifacts—distilling trajectory lessons, refining skill folders via failure analysis, building domain-specific skill libraries, or optimizing prompts from trajectory feedback —but leave open a more basic question: if skills are the adaptation layer, how should they be optimized? Our key idea is to treat skill editing as a controllable domain-adaptation process, with the skill document as the external state, an additional…",
+      "section": "RESEARCH / AGENTS",
+      "source": "Hugging Face Daily Papers",
+      "url": "https://arxiv.org/abs/2605.23904",
+      "priority": 10,
+      "image": "../ai_newspaper_demo_full/assets/agents_architecture.jpg",
+      "caption": "Иллюстрация из тестового набора макета."
+    },
+    {
+      "id": "article-2",
+      "title": "SAM 3: сегментация изображений и видео по концептуальным подсказкам",
+      "deck": "Новая модель SAM 3 объединяет детекцию, сегментацию и трекинг объектов в изображениях и видео на основе текстовых или визуальных подсказок-концепций.",
+      "body": "We present Segment Anything Model (SAM) 3, a unified model that detects, segments, and tracks objects in images and videos based on concept prompts, which we define as either short noun phrases (e.g., “yellow school bus”), image exemplars, or a combination of both. Promptable Concept Segmentation (PCS) takes such prompts and returns segmentation masks and unique identities for all matching object instances. To advance PCS, we build a scalable data engine that produces a high-quality dataset with 4M unique concept labels, including hard negatives, across images and videos.\n\nOur model consists of an image-level detector and a memory-based video tracker that share a single backbone. Recognition and localization are decoupled with a presence head, which boosts detection accuracy. SAM 3 doubles the accuracy of existing systems in both image and video PCS, and improves previous SAM capabilities on visual segmentation tasks. We open source SAM 3 along with our new Segment Anything with Concepts (SA-Co) benchmark for promptable concept segmentation.\n\n1 Introduction\n\nThe ability to find and segment anything in a visual scene is foundational for multimodal AI, powering applications in robotics, content creation, augmented reality, data annotation, and broader sciences. The SAM series (Kirillov et al. 2023; Ravi et al. 2024) introduced the promptable segmentation task for images and videos, focusing on Promptable Visual Segmentation (PVS) with points, boxes or masks to segment a single object per prompt.\n\nWhile these methods achieved a breakthrough, they did not address the general task of finding and segmenting all instances of a concept appearing anywhere in the input (e.g., all “cats” in a video).\n\nTo fill this gap, we present SAM 3, a model that achieves a step change in promptable segmentation in images and videos, improving PVS relative to SAM 2 and setting a new standard for Promptable Concept Segmentation (PCS). We formalize the PCS task (§2) as taking text and/or image exemplars as input, and predicting instance and semantic masks for every single object matching the concept, while preserving object identities across video frames (see Figure 1). To focus on recognizing atomic visual concepts, we constrain text to simple noun phrases (NPs) such as “red apple” or “striped cat”.\n\nWhile SAM 3 is not designed for long referring expressions or queries requiring reasoning, we show that it can be straightforwardly combined with a Multimodal Large Language Model (MLLM) to handle more complex language prompts.\n\nConsistent with previous SAM versions, SAM 3 is fully interactive, allowing users to resolve ambiguities by adding refinement prompts to guide the model towards their intended output.\n\nOur model (§3) consists of a detector and a tracker that share a vision encoder (Bolya et al. 2025). The detector is a DETR-based (Carion et al. 2020) model conditioned on text, geometry, and image exemplars. To address the challenge of open-vocabulary concept detection, we introduce a separate presence head to decouple recognition and localization, which is especially effective when training with challenging negative phrases. The tracker inherits the SAM 2 transformer…",
+      "section": "RESEARCH / AGENTS",
+      "source": "Hugging Face Daily Papers",
+      "url": "https://arxiv.org/abs/2511.16719",
+      "priority": 9
+    },
+    {
+      "id": "article-3",
+      "title": "AuK: открытая фундаментальная модель для генерации и редактирования речи",
+      "deck": "Открытая модель объединяет генерацию и редактирование речи через инструкции на естественном языке и аудиоконтекст; обучена на ~3,03 млрд пар и 1,95 млн часов наблюдений.",
+      "body": "We introduce AuK, an open-source foundational model that unifies speech generation and editing through a common interface of natural-language instructions and audio context. To support this broad capability set, we construct approximately 3.03 billion instruction--audio instances and 1.95 million hours of effective supervision across five task families: speech generation, content editing, enhancement and separation, paralinguistic editing, and acoustic editing.\n\nAuK combines a multimodal large language model for semantic conditioning, an VAE jointly trained on speech, general audio, and music for acoustic conditioning, and a hybrid rectified-flow Transformer that performs dual-stream MMDiT blocks followed by unified single-stream DiT blocks for generation. Training begins with generation-only warm-up and proceeds to joint generation--editing pre-training. We then apply complementary post-training strategies: human-feedback preference optimization for open-ended editing and reward-based reinforcement learning for speech generation.\n\nTo reduce inference cost, we further distill the model with consistency initialization and task-routed Decoupled DMD. The resulting AuK-Flash performs 4-step inference without classifier-free guidance and achieves a 4.5 wall-clock speedup over the full model under matched conditions. Experiments demonstrate leading performance on zero-shot and instruction-controlled speech generation and general instruction-guided editing, while remaining competitive on signal-level restoration tasks. We release both the source code and model weights to support reproducibility and further research.",
+      "section": "RESEARCH / AGENTS",
+      "source": "Hugging Face Daily Papers",
+      "url": "https://arxiv.org/abs/2609.08936",
+      "priority": 8
+    },
+    {
+      "id": "article-4",
+      "title": "Atria Dawn Preview: агентная языковая модель для научных и инженерных задач",
+      "deck": "Препринт arXiv описывает базовую агентную модель Atria Dawn Preview, обученную через Verifiable Experience Pipeline, и кейс человеко-ИИ-сотрудничества на 769 записях задач от 56 участников.",
+      "body": "As AI agents become participants in the development of their successors, they reshape both the production of intelligence and the role of human researchers. We introduce Atria Dawn Preview, a foundation agentic language model designed for scientific research and engineering workflows, with the goal of expanding the frontier of agent productivity in the real world. This model is trained via a Verifiable Experience Pipeline that connects tool-mediated interactions to executable environments and externally verified outcomes.\n\nAcross 16 benchmarks spanning real-world research, engineering, and digital work, Atria Dawn Preview is competitive with frontier agents and achieves the highest reported score on five of them. Beyond standalone performance, we examine the real research-and-development process behind this model as a case study of human--AI collaboration, analyzing 769 task records from 56 participants together with agent logs. When asked to evaluate completed tasks under comparable conditions, participants rated about one-third of completed AI-assisted tasks as infeasible without AI.\n\nMore strikingly, agents frequently propose methods and implement revisions, while humans retain most final decisions and guide exploration through judgment and feedback. These observations indicate a shift from task-level execution to project-level partnership, with human effort concentrating on what is worth pursuing and how evidence should guide research. Progress toward more autonomous AI research must therefore advance both the capacity for discovery and the capacity for meaningful human oversight, preserving accountable human authority over the risks and direction of continued development.\n\nComments: 23 pages, 10 figures, this https URL Subjects: Artificial Intelligence (cs.AI) Cite as: arXiv:2609.15818 [cs.AI] (or arXiv:2609.15818v2 [cs.AI] for this version) Focus to learn more arXiv-issued DOI via DataCite",
+      "section": "RESEARCH / AGENTS",
+      "source": "Hugging Face Daily Papers",
+      "url": "https://arxiv.org/abs/2609.15818",
+      "priority": 7,
+      "image": "../ai_newspaper_demo_full/assets/research_chart.jpg",
+      "caption": "Иллюстрация из тестового набора макета."
+    },
+    {
+      "id": "article-5",
+      "title": "Realtime-Venus: полнодуплексная система взаимодействия с асинхронным делегированием",
+      "deck": "Две модели по 9B — Omni для аудио-визуального и Audio для речевого диалога — работают в единой причинной временной шкале с двухконтурным рантаймом, где фоновое рассуждение и выполнение инструментов идут асинхронно.",
+      "body": "Natural interaction in digital and physical environments requires continuous perception and timely responses. Spoken dialogue relies on acoustic and linguistic cues, while video interaction also requires grounding the conversation in evolving visual context. We present Realtime-Venus, a proactive full-duplex interaction system with two separately trained 9B models: Realtime-Venus-Omni for audio-visual interaction and Realtime-Venus-Audio for spoken interaction.\n\nEach model serves as a complete conversational frontend, integrating continuous perception, conversational control, and native speech generation through a shared causal timeline for user inputs, model outputs, and delegation events. A dual-loop runtime coordinates live interaction with background reasoning and tool execution. Foreground interaction continues while Realtime-Venus-Harness executes tasks asynchronously and returns results for integration into the ongoing dialogue.\n\nBoth models follow a common post-training recipe combining offline understanding, proactive full-duplex trajectories, and delegation workflows. Among the evaluated online models, Realtime-Venus-Omni achieves the highest scores on six of eight video benchmarks, including StreamingBench (70.2%), OVO-Bench (64.7%), and Daily-Omni (81.3%). Across eight audio understanding and spoken question answering benchmarks, Realtime-Venus-Audio leads the compared models on MMAU (78.0%), MMAU-Pro (63.2%), Llama Questions (83.8%), and Speech CMMLU (67.8%), while matching the best VoiceBench AlpacaEval score of 4.81.\n\nOn Full-Duplex-Bench v1.5, Realtime-Venus-Audio responds to 75% of user interruptions and achieves continuation rates of 97%, 88%, and 86% under backchannels, other-directed speech, and background speech, respectively, exceeding Gemini 3.1 Live and GPT-4o on all three continuation metrics.",
+      "section": "RESEARCH / AGENTS",
+      "source": "Hugging Face Daily Papers",
+      "url": "https://arxiv.org/abs/2609.13814",
+      "priority": 6
+    },
+    {
+      "id": "article-6",
+      "title": "Симуляция CX-агентов до запуска: опыт Nubank на 140 млн обращений",
+      "deck": "Nubank тестирует агентов поддержки в симуляторе Snowglobe до продакшена: корреляция с реальными оценками, рост tNPS на 36,69 пункта и SSR на 8,82 п.п.",
+      "body": "«Customer experience (CX) agents use tools and large language models to address customer requests and guide conversational interactions with an organization's products.»\n\nCustomer experience (CX) agents use tools and large language models to address customer requests and guide conversational interactions with an organization's products. Improving these agents, especially in regulated industries, is difficult: they must detect intent, follow complex operational policies and use tools reliably. Manual end-to-end testing offers limited coverage, while live experiments expose customers to failures that can erode trust.",
+      "section": "RESEARCH / AGENTS",
+      "source": "arXiv — AI и агенты",
+      "url": "https://arxiv.org/abs/2609.30137v1",
+      "priority": 5
+    },
+    {
+      "id": "article-7",
+      "title": "DataFlex: единый фреймворк для динамического data-centric обучения LLM",
+      "deck": "DataFlex объединяет отбор сэмплов, настройку доменных смесей и перевзвешивание данных в одном фреймворке на базе LLaMA-Factory с поддержкой DeepSpeed ZeRO-3.",
+      "body": "«Data-centric training has emerged as a promising direction for improving large language models (LLMs) by optimizing not only model parameters but also the selection, composition, and weighting of training data during optimization.»\n\nData-centric training has emerged as a promising direction for improving large language models (LLMs) by optimizing not only model parameters but also the selection, composition, and weighting of training data during optimization. However, existing approaches to data selection, data mixture optimization, and data reweighting are often developed in isolated codebases with inconsistent interfaces, hindering reproducibility, fair comparison, and practical integration. In this paper, we present DataFlex, a unified data-centric dynamic training framework built upon LLaMA-Factory.",
+      "section": "RESEARCH / AGENTS",
+      "source": "Hugging Face Daily Papers",
+      "url": "https://arxiv.org/abs/2603.26164",
+      "priority": 4
+    },
+    {
+      "id": "article-8",
+      "title": "DBA Agent автоматизировал 99,6% тикетов второй линии поддержки на 10 тысячах обращений",
+      "deck": "Команда DBA Сбера перевела автономного агента на базе LLM в режим второй линии поддержки: за 30 дней обработано 10 182 тикета, 99,6% закрыто автоматически.",
+      "body": "«Это четвёртая статья цикла про R&D‑исследование для небольшой команды DBA.»\n\nDBA Agent в действии: 10 тысяч тикетов и 99,6% автоматизации второй линии поддержки / Хабр Все потоки Войти 128K+ Охват за 30 дней Сбер 3,64 Оценка работодателя 538,93 Рейтинг 173 591 Подписчики Подписаться Pelmen421 вчера в 16:13 DBA Agent в действии: 10 тысяч тикетов и 99,6% автоматизации второй линии поддержки 7 мин 8.6K Блог компании Сбер Искусственный интеллект Базы данных * Кейс Привет, Хабр! Это четвёртая статья цикла про R&D‑исследование для небольшой команды DBA.",
+      "section": "RESEARCH / AGENTS",
+      "source": "Хабр — все публикации",
+      "url": "https://habr.com/ru/companies/sberbank/articles/1086740/?utm_source=habrahabr&utm_medium=rss&utm_campaign=1086740",
+      "priority": 3
+    }
+  ]
+}

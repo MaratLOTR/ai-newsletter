@@ -1,5 +1,22 @@
 # Postext в Docker
 
+## Три макета с измеренной вместимостью
+
+План выполнен в `codex/postext-calibrated-layouts`.
+Композиции, диапазоны длины и ограничения: [CALIBRATION.md](CALIBRATION.md).
+
+```sh
+bash postext-prototype/calibrate.sh
+```
+
+Команда использует только существующий образ, без сборки и скачивания.
+Результаты: `output/calibrated-layouts.pdf` (три эталонные полосы),
+`output/calibrated-boundaries.pdf` (девять технических проб) и
+`output/calibration-report.json` внутри `postext-prototype/`.
+Автоматический выпуск работает отдельно.
+
+## Существующий прототип
+
 Изолированный A4-прототип THE AGENT TIMES на текущих тестовых статьях.
 Postext и PDF-модуль версии 1.73.0 установлены только в образе
 `newsletter-postext:1.73.0`. Основной Typst-шаблон не меняется.

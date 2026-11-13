@@ -1,0 +1,21 @@
+services:
+  render:
+    image: newsletter-typst-cpsat:0.15.1-9.15.6755
+    build:
+      context: ..
+      dockerfile: typst-layout/Dockerfile
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+    environment:
+      TZ: Asia/Yekaterinburg
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    cpus: 2.0
+    pids_limit: 128
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m
+    volumes:
+      - ./build/docker:/output
+      - .:/input:ro
