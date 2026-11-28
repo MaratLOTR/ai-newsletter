@@ -148,25 +148,32 @@ def split_copy(text, count):
 
 def make_shapes(issue):
     shapes = []
-    lead = max(range(len(issue['articles'])), key=lambda i: issue['articles'][i].get('priority', 1))
+    features = [i for i, a in enumerate(issue['articles']) if len(a['body']) >= 1000]
+    lead = max(features or range(len(issue['articles'])), key=lambda i: issue['articles'][i].get('priority', 1))
     for i, a in enumerate(issue['articles']):
-        for span in range(1, 5):
+        # Thirds share the existing four-column coordinate system.
+        for span in (1, 4 / 3, 2, 8 / 3, 3, 4):
             width = (WIDTH - 3 * GAP) / 4 * span + GAP * (span - 1)
-            headlines = (12, 13.5) if span == 1 else ((25, 28) if i == lead else (15.5, 18))
+            headlines = (12, 13) if span < 2 else ((24, 26) if i == lead and span >= 8 / 3 else (15.5, 18))
             versions = [('full', a['body'])]
             if a.get('short_body'):
                 versions.append(('short', a['short_body']))
             modes = ('top', 'side') if a.get('image') and span >= 2 else (('top',) if a.get('image') else ('none',))
+            if len(a['body']) < 350 or a.get('caption', '').strip().casefold().endswith(' logo'):
+                modes = ('none',)
             for version, body in versions:
                 # Briefs need a narrow region, rather than a few lines in wide columns.
-                if len(body) < 1000 and span > 2 and i != lead:
+                if len(body) < 1000 and span > 2:
                     continue
                 for headline in headlines:
                     for mode in modes:
-                        columns = 1 if mode == 'side' else max(1, span - 1)
-                        shapes.append(dict(article=i, span=span, width=width,
+                        if mode == 'side':
+                            columns = 2 if span >= 8 / 3 else 1
+                        else:
+                            columns = 1 if len(body) < 1000 else max(1, round(span - 1))
+                        shapes.append(dict(article=i, span=span, width=width, lead=i == lead,
                                            headline=headline, version=version,
-                                           image_mode=mode, image_height=30 if span == 1 else 42,
+                                           image_mode=mode, image_height=28 if span >= 3 else (30 if span == 1 else 42),
                                            groups=split_copy(body, columns)))
     return shapes, lead
 
@@ -206,7 +213,7 @@ def measure(issue, shapes, build):
             raise RuntimeError('Unexpected Typst measurement')
     headers = typst('query', build, '<header>')
     # A short photo beside a long column leaves a large empty rectangle.
-    shapes[:] = [shape for shape, row in zip(shapes, measured) if row.get('side_gap', 0) <= 15]
+    shapes[:] = [shape for shape, row in zip(shapes, measured) if row.get('side_gap', 0) <= 30]
     dump(build / 'shapes.json', shapes)
     return {row['first']: row['height'] for row in headers}
 
@@ -220,6 +227,8 @@ def templates(top):
         'lead-sidebar': [(0, top, 3, h), (3 * (col + GAP), top, 1, h)],
         'paired': [(0, top, 2, h), (2 * (col + GAP), top, 2, h)],
         'columns': [(j * (col + GAP), top, 1, h) for j in range(4)],
+        'thirds': [(j * (WIDTH + GAP) / 3, top, 4 / 3, h) for j in range(3)],
+        'lead-thirds': [(0, top, 8 / 3, h), (2 * (WIDTH + GAP) / 3, top, 4 / 3, h)],
     }
     for percent in (36, 48, 60):
         upper = h * percent / 100
@@ -233,9 +242,10 @@ def templates(top):
 
 def solve(issue, shapes, headers, lead, max_pages, seconds):
     model = cp_model.CpModel()
+    lead_span = 2 if len(issue['articles'][lead].get('body', '')) < 1000 else 8 / 3
     used = [model.new_bool_var(f'page_{p}') for p in range(max_pages)]
     choices = [[] for _ in issue['articles']]
-    entries, page_templates, quality, missing = [], [], [], []
+    entries, page_templates, quality, missing, page_slacks = [], [], [], [], []
     for p in range(max_pages):
         if p:
             model.add(used[p] <= used[p - 1])
@@ -245,6 +255,8 @@ def solve(issue, shapes, headers, lead, max_pages, seconds):
         for name, regions in regions_by_template.items():
             active = model.new_bool_var(f'{p}_{name}')
             page_templates[p][name] = active
+            if p == 0 and lead_span > 2 and name not in ('lead-thirds', 'lead-sidebar'):
+                quality.append(300000 * active)
             for r, (x, y, span, height) in enumerate(regions):
                 options = []
                 region_h = math.floor((y + height) * SCALE + 1e-7) - units(y)
@@ -252,7 +264,7 @@ def solve(issue, shapes, headers, lead, max_pages, seconds):
                     a = shape['article']
                     if shape['span'] != span or units(shape['height']) + units(GAP) > region_h:
                         continue
-                    if a == lead and (p != 0 or span < 3):
+                    if a == lead and (p != 0 or span < lead_span):
                         continue
                     selected = model.new_bool_var(f'{p}_{name}_{r}_{s}')
                     start = model.new_int_var(units(y), units(y) + region_h - units(shape['height']) - units(GAP), f'y_{p}_{name}_{r}_{s}')
@@ -272,6 +284,9 @@ def solve(issue, shapes, headers, lead, max_pages, seconds):
                     penalty = p * priority * 400 + units(y) * priority
                     penalty += 100000 if shape['version'] == 'short' else 0
                     penalty += max(0, shape['headline'] - (23 if a == lead else 14)) * 100
+                    # Long headlines need editorial column widths, not narrow towers.
+                    if span == 1:
+                        penalty += max(0, len(issue['articles'][a].get('title', '')) - 45) * 500
                     quality.append(penalty * selected)
                     # An absent option contributes no artificial coordinate cost.
                     position_cost = model.new_int_var(0, units(BOTTOM), f'pos_{p}_{name}_{r}_{s}')
@@ -291,6 +306,13 @@ def solve(issue, shapes, headers, lead, max_pages, seconds):
         worst = model.new_int_var(0, units(BOTTOM) * 190, f'worst_{p}')
         model.add_max_equality(worst, area_slacks)
         quality.append(2 * worst)
+        page_slack = model.new_int_var(0, units(BOTTOM) * 190, f'page_slack_{p}')
+        model.add(page_slack == sum(area_slacks))
+        page_slacks.append(page_slack)
+    # Balance whole pages too, rather than leaving a lone brief on the last one.
+    worst_page = model.new_int_var(0, units(BOTTOM) * 190, 'worst_page')
+    model.add_max_equality(worst_page, page_slacks)
+    quality.append(10 * worst_page)
     for i, a in enumerate(issue['articles']):
         if a.get('required', True) or i == lead:
             model.add(sum(choices[i]) == 1)

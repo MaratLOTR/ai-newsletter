@@ -6,8 +6,8 @@
 #let muted = rgb("#555555")
 #let accent = rgb("#963f32")
 #set page(paper: "a4", margin: 10mm)
-#set text(font: "Georgia", lang: "ru", size: 9.2pt, fill: ink)
-#set par(justify: true, leading: 0.45em, spacing: 0.55em)
+#set text(font: "Georgia", lang: "ru", size: 9.5pt, fill: ink)
+#set par(justify: true, leading: 0.4em, spacing: 0.4em)
 #let meta(body, size: 6.6pt) = text(font: "Arial", size: size, fill: muted, body)
 #let rule(weight: 0.4pt) = line(length: 100%, stroke: weight + muted)
 
@@ -16,19 +16,34 @@
   ..groups.map(group => [#text(group)]),
 )
 #let photo(article, shape) = [
-  #image(article.image, width: 100%, height: shape.image_height * 1mm, fit: "contain")
+  #context {
+    let width = if shape.image_mode == "side" {
+      (shape.width - 4) / if shape.span >= 8 / 3 { 3 } else { 2 }
+    } else { shape.width }
+    let natural = measure(image(article.image, width: width * 1mm))
+    let height = calc.min(natural.height, shape.image_height * 1mm)
+    image(article.image, width: natural.width * (height / natural.height), height: height)
+  }
   #if article.at("caption", default: "") != "" {
     block(above: 1mm, below: 0pt)[#meta(text(article.caption), size: 6pt)]
   }
 ]
 #let article(shape) = {
   let a = issue.articles.at(shape.article)
+  let lead = shape.at("lead", default: false)
   block(width: shape.width * 1mm, breakable: false, above: 0pt, below: 0pt)[
     #set par(first-line-indent: 0pt)
-    #text(font: "Arial", size: 7.2pt, weight: "bold", fill: accent, upper(a.section))
+    #if lead {
+      line(length: 14mm, stroke: 2pt + accent)
+      v(1.6mm)
+    }
+    #text(font: "Arial", size: 7.2pt, weight: "bold", fill: accent,
+      (if lead { "В ФОКУСЕ / " } else { "" }) + upper(a.section))
     #block(above: 2mm, below: 2.3mm)[
-      #set par(justify: false, leading: 0.22em)
-      #text(size: shape.headline * 1pt, weight: "bold", hyphenate: false, a.title)
+      #set par(justify: false, leading: 0.3em)
+      #text(size: shape.headline * 1pt, weight: "bold",
+        style: if a.section.contains("ЮМОР") { "italic" } else { "normal" },
+        hyphenate: false, a.title)
     ]
     #if a.at("deck", default: "") != "" {
       block(above: 0pt, below: 2mm)[
@@ -41,7 +56,8 @@
       v(2mm)
       copy(shape.groups)
     } else if shape.image_mode == "side" {
-      grid(columns: (1fr, 1fr), gutter: 4mm, copy(shape.groups), photo(a, shape))
+      grid(columns: if shape.span >= 8 / 3 { (1fr, 2fr) } else { (1fr, 1fr) },
+        gutter: 4mm, photo(a, shape), copy(shape.groups))
     } else { copy(shape.groups) }
     #block(above: 1.5mm, below: 0pt)[
       #set par(justify: false)
@@ -54,9 +70,13 @@
 
 #let header(first) = block(width: 190mm, above: 0pt, below: 0pt)[
   #if first {
-    rule(weight: 1.1pt)
-    block(width: 100%, above: 2mm, below: 3mm)[
-      #align(center, text(size: 37pt, weight: "bold", tracking: -0.025em, "THE AGENT TIMES"))
+    rule(weight: 1.4pt)
+    block(width: 100%, above: 2mm, below: 1mm)[
+      #align(center, text(font: "Arial", size: 6.5pt, tracking: 0.16em, fill: accent,
+        "ТЕХНОЛОГИИ · ЛЮДИ · ИДЕИ"))
+    ]
+    block(width: 100%, above: 3mm, below: 3mm)[
+      #align(center, text(size: 40pt, weight: "bold", "THE AGENT TIMES"))
     ]
     rule()
     block(width: 100%, above: 2mm, below: 2mm)[
@@ -78,9 +98,10 @@
     for (i, shape) in shapes.enumerate() {
       let size = measure(article(shape))
       let side-gap = if shape.image_mode == "side" {
-        let half = (shape.width * 1mm - 4mm) / 2
-        let body-height = measure(block(width: half)[#copy(shape.groups)]).height
-        let photo-height = measure(block(width: half)[#photo(issue.articles.at(shape.article), shape)]).height
+        let photo-width = (shape.width * 1mm - 4mm) / if shape.span >= 8 / 3 { 3 } else { 2 }
+        let body-width = shape.width * 1mm - 4mm - photo-width
+        let body-height = measure(block(width: body-width)[#copy(shape.groups)]).height
+        let photo-height = measure(block(width: photo-width)[#photo(issue.articles.at(shape.article), shape)]).height
         calc.abs(body-height - photo-height) / 1mm
       } else { 0 }
       [#metadata((id: i, width: size.width / 1mm, height: size.height / 1mm, side_gap: side-gap)) <shape>]
@@ -95,10 +116,6 @@
     place(top + left, header(p == 0))
     for entry in sheet.articles {
       let shape = shapes.at(entry.shape)
-      if entry.x > 0 {
-        place(top + left, dx: (entry.x - 2) * 1mm, dy: entry.y * 1mm,
-          line(angle: 90deg, length: entry.height * 1mm, stroke: 0.3pt + muted))
-      }
       if sheet.articles.any(other => other.y < entry.y and other.x < entry.x + entry.width and other.x + other.width > entry.x) {
         place(top + left, dx: entry.x * 1mm, dy: (entry.y - 2) * 1mm,
           line(length: entry.width * 1mm, stroke: 0.6pt + muted))
@@ -120,7 +137,8 @@
     place(bottom + left, block(width: 190mm)[
       #rule()
       #v(1mm)
-      #grid(columns: (1fr, auto), meta([AI / AGENTS / ENGINEERING / RESEARCH]), meta(str(p + 1)))
+      #grid(columns: (1fr, auto), meta([#strong[THE AGENT TIMES] / ТЕХНОЛОГИИ И ПРАКТИКА]),
+        text(font: "Arial", size: 8pt, weight: "bold", fill: accent, str(p + 1)))
     ])
     // Non-floating placements do not advance the flow; this anchors the page.
     box(height: 1pt)

@@ -138,6 +138,42 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(' '.join(groups).split(), text.split())
             self.assertTrue(all(groups))
 
+    def test_short_lead_stays_compact_and_can_fit_a_paired_page(self):
+        issue = dict(articles=[dict(id='brief', title='Коротко', body='Небольшая заметка.', priority=10)])
+        shapes, lead = layout.make_shapes(issue)
+        self.assertTrue(all(s['span'] <= 2 and len(s['groups']) == 1 for s in shapes))
+        for shape in shapes:
+            shape['height'] = 40
+        plan = layout.solve(issue, shapes, self.headers, lead, 1, 2)
+        layout.validate_plan(issue, shapes, self.headers, plan)
+        self.assertEqual(plan['pages'][0]['template'], 'paired')
+
+    def test_three_column_composition_fits_page_width(self):
+        self.issue['articles'][0]['body'] = 'Текст ' * 250
+        for shape in self.shapes:
+            shape['span'] = 8 / 3 if shape['article'] == 0 else 4 / 3
+            shape['width'] = (layout.WIDTH - 3 * layout.GAP) / 4 * shape['span'] + layout.GAP * (shape['span'] - 1)
+            shape['height'] = 80
+        plan = layout.solve(self.issue, self.shapes, self.headers, 0, 1, 2)
+        layout.validate_plan(self.issue, self.shapes, self.headers, plan)
+        self.assertEqual(plan['pages'][0]['template'], 'lead-thirds')
+
+    def test_feature_gets_lead_hierarchy_instead_of_a_brief(self):
+        issue = dict(articles=[
+            dict(id='brief', body='Короткая заметка.', priority=10, image='/photo.jpg'),
+            dict(id='feature', body='Развёрнутый материал. ' * 80, priority=7),
+        ])
+        shapes, lead = layout.make_shapes(issue)
+        self.assertEqual(lead, 1)
+        self.assertTrue(all(s['image_mode'] == 'none' and not s['lead'] for s in shapes if s['article'] == 0))
+        self.assertTrue(any(s['lead'] and s['headline'] >= 26 for s in shapes))
+
+    def test_source_logo_does_not_become_an_editorial_photo(self):
+        shapes, _ = layout.make_shapes(dict(articles=[
+            dict(body='Полный текст исследования. ' * 80, image='/logo.png', caption='arXiv logo'),
+        ]))
+        self.assertTrue(all(s['image_mode'] == 'none' for s in shapes))
+
     def test_input_rejects_duplicate_ids_and_missing_image(self):
         issue = json.loads((Path(__file__).parent / 'example.json').read_text())
         with tempfile.TemporaryDirectory() as folder:
