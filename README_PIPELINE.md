@@ -62,6 +62,68 @@ python3 -m pipeline.main run-once --max-fetched 30 --max-items 3
 модель и не собирает PDF. RSS и Telegram могут вернуть в ответе метаданные
 более длинной ленты; в подборку сохраняется лишь выделенное число материалов.
 
+### Свои темы и источники
+
+В `config/topics.json` можно заменить демонстрационные темы и рубрики своими.
+Например, для выпуска об астрономии и истории:
+
+```json
+{
+  "topics": {
+    "astronomy": ["астроном", "exoplanet", "космический телескоп"]
+  },
+  "exclude": ["гороскоп"],
+  "sections": {
+    "astronomy": {"label": "АСТРОНОМИЯ", "short_label": "КОСМОС"},
+    "history": {"label": "ИСТОРИЯ"}
+  },
+  "section_targets": {"astronomy": 3, "history": 2}
+}
+```
+
+В `config/sources.json` перечислите нужные ленты. У каждой ленты должен быть
+уникальный `id`. Например:
+
+```json
+{
+  "sources": [
+    {"id": "science-feed", "name": "Научный журнал", "type": "rss", "url": "https://example.org/science.xml"},
+    {"id": "history-feed", "name": "Исторический журнал", "type": "atom", "url": "https://example.org/history.xml", "section": "history"}
+  ]
+}
+```
+
+- Для ленты с `section` рубрика задана явно. Для остальных ключевые слова ищутся
+  в заголовке, описании и тегах. Из подходящих рубрик выбирается первая по
+  порядку в `topics`. `exclude` отсекает совпадения при таком поиске, а
+  `sections.<рубрика>.exclude` действует и для лент с явной рубрикой.
+- `label` печатается над статьёй, `short_label` в шапке. При отсутствии
+  `short_label` используется `label`. Для особой редакционной обработки
+  можно указать `genre` со значением `news`, `sports` или `humor`.
+- `section_targets` задаёт максимальное число материалов по каждой рубрике.
+  Для выпуска без лимитов укажите `"section_targets": {}` или используйте
+  `--section-targets none`. Отключить ленту можно через `"enabled": false`.
+- Поддерживаются RSS (`rss`, `habr`), Atom (`atom`), публичный Telegram
+  (`telegram` с адресом `https://t.me/s/<channel>`), arXiv (`arxiv` с
+  `search_query`), Hugging Face Daily Papers (`huggingface`) и OpenAlex
+  (`openalex` со списком `queries`).
+
+Для отдельного набора файлов передайте пути. При сборе и сборке выпуска
+используйте один и тот же список источников:
+
+```sh
+python3 -m pipeline.main collect --sources config/my-sources.json
+python3 -m pipeline.main build --sources config/my-sources.json --topics config/my-topics.json
+```
+
+В Docker Compose каталог `config/` подключён к `/app/config/`. Правки
+стандартных JSON применяются при следующем сборе и сборке выпуска.
+Для отдельного набора в Typst + CP-SAT:
+
+```sh
+./typst-layout/generate.sh --collect --sources config/my-sources.json --topics config/my-topics.json
+```
+
 ### Спорт, юмор и любопытные новости
 
 В `config/sources.json` включены пять дополнительных источников:
@@ -84,7 +146,7 @@ python3 -m pipeline.main run-once --max-fetched 30 --max-items 3
 подписи к фото. В рейтинге спорта и любопытных новостей веса составляют:
 релевантность 40%, новизна 20%, доказательность 25%, читательский интерес 15%.
 Для юмора: релевантность 50%, новизна 15%, качество шутки 35%; научная
-доказательность и долговечность шутке не требуются. Технический рейтинг сохранён.
+доказательность и долговечность шутке не требуются. Веса технического рейтинга сохранены.
 Общий порог `--min-score` действует для всех рубрик.
 Анекдоты до 650 символов печатаются целиком из исходной ленты,
 без пересказа и аналитического вывода; более длинные пропускаются.

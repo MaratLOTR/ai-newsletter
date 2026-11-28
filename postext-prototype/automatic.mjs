@@ -21,7 +21,9 @@ const names = {
   research: 'ИССЛЕДОВАНИЯ', engineering: 'ИНЖЕНЕРИЯ', news: 'ТЕХНОЛОГИИ',
   salavat: 'САЛАВАТ ЮЛАЕВ', tottenham: 'ТОТТЕНХЭМ', interesting: 'ЛЮБОПЫТНОЕ', humor: 'ЮМОР',
 };
-const group = item => ['research', 'engineering', 'news'].includes(item.section) ? 'tech' : item.section;
+const group = item => item.section_group ?? (['research', 'engineering', 'news'].includes(item.section) ? 'tech' : item.section);
+const isHumor = item => (item?.section_genre ?? item?.section) === 'humor';
+const sectionLabel = item => item.section_label || names[item.section] || 'МАТЕРИАЛЫ';
 
 // Feed text is data: escape Postext directives, math and inline markup.
 export function plain(value) {
@@ -78,9 +80,7 @@ export function validateInput(issue) {
 function source(item) {
   const url = new URL(item.source_url);
   for (const key of [...url.searchParams.keys()]) if (key.startsWith('utm_')) url.searchParams.delete(key);
-  let label = item.source_name || url.hostname;
-  if (url.hostname === 'arxiv.org') label = `arXiv:${url.pathname.split('/').at(-1)}`;
-  else if (url.hostname === 'habr.com') label = `Хабр / ${url.pathname.split('/').filter(Boolean).at(-1)}`;
+  const label = item.source_name || url.hostname;
   const safeUrl = url.href.replaceAll('(', '%28').replaceAll(')', '%29');
   const safeLabel = plain(label).replace(/[\[\]\\]/g, '');
   return `:::paragraphs{style="source"}\nИсточник: [${safeLabel}](${safeUrl})\n:::`;
@@ -89,11 +89,11 @@ function source(item) {
 function copy(item, index, cover, width = 190) {
   const title = item.headline_ru.trim();
   const level = cover && index === 0 ? 1 : width < 70 || title.length > 90 ? 3 : 2;
-  const label = `${names[item.section] || 'МАТЕРИАЛ'}${item.satire ? ' / САТИРА' : ''}`;
+  const label = item.satire ? `${item.section_short_label || sectionLabel(item)} / САТИРА` : sectionLabel(item);
   const head = [styled('label', label), `${'#'.repeat(level)} ${plain(title)}`];
-  if (item.deck_ru && item.section !== 'humor' && width >= 70) head.push(styled('deck', item.deck_ru));
+  if (item.deck_ru && !isHumor(item) && width >= 70) head.push(styled('deck', item.deck_ru));
   let body = paragraphs(item.summary_ru);
-  if (item.section !== 'humor' && item.limitations_ru?.[0]) body += `\n\n${styled('note', item.limitations_ru[0])}`;
+  if (!isHumor(item) && item.limitations_ru?.[0]) body += `\n\n${styled('note', item.limitations_ru[0])}`;
   body += `\n\n${source(item)}`;
   return [slot(`a${index}-head`, head.join('\n\n')), slot(`a${index}-body`, body)];
 }
@@ -107,7 +107,7 @@ function articleFrames(index, width, placement, columns = 1) {
   ];
 }
 
-function candidate(items, kind, cover, date, issueId, includeContext = true) {
+function candidate(items, kind, cover, date, issueId, topics, includeContext = true) {
   if (kind === 'asymmetric' && !cover && items[1].summary_ru.length > items[0].summary_ru.length) {
     items = [items[1], items[0]];
   }
@@ -119,8 +119,8 @@ function candidate(items, kind, cover, date, issueId, includeContext = true) {
     : [rule('running-rule', at(0, 8))];
   const content = cover
     ? [slot('masthead', styled('masthead', 'THE AGENT TIMES')),
-      slot('issue', styled('meta', `${date} / № ${issueId} / ТЕХНОЛОГИИ · НАУКА · СПОРТ`))]
-    : [slot('running', styled('meta', `THE AGENT TIMES / ${[...new Set(items.map(i => names[i.section] || 'МАТЕРИАЛЫ'))].join(' · ')} / ${date}`))];
+      slot('issue', styled('meta', `${date} / № ${issueId} / ${topics}`))]
+    : [slot('running', styled('meta', `THE AGENT TIMES / ${[...new Set(items.map(sectionLabel))].join(' · ')} / ${date}`))];
   const widths = [];
 
   if (kind === 'four-up') {
@@ -144,18 +144,18 @@ function candidate(items, kind, cover, date, issueId, includeContext = true) {
       ...articleFrames(1, right, at(rightX, 0, '#upper')));
     elements.push(rule('vertical', at(rightX - 4, 0, '#upper'), 0, 'vertical'));
     if (kind === 'triple' || kind === 'mosaic') {
-      frames.push(...articleFrames(2, 190, below('upper', 9), items[2].section === 'humor' ? 1 : 2));
+      frames.push(...articleFrames(2, 190, below('upper', 9), isHumor(items[2]) ? 1 : 2));
       elements.push(rule('lower-rule', at(0, -4, '#a2')));
     }
   } else if (kind === 'stacked') {
     items.forEach((item, index) => {
       frames.push(...articleFrames(index, 190, index ? below(`a${index - 1}`, 9) : at(0, top),
-        item.section === 'humor' ? 1 : 2));
+        isHumor(item) ? 1 : 2));
       if (index) elements.push(rule(`article-rule-${index}`, at(0, -4, `#a${index}`)));
     });
   } else {
     frames.push(...articleFrames(0, 190, at(0, top), 2));
-    if (includeContext && items[0].why_it_matters_ru && items[0].section !== 'humor') {
+    if (includeContext && items[0].why_it_matters_ru && !isHumor(items[0])) {
       frames.push(frame('context', 190, below('a0', 9), { columns: 2, columnGap: mm(4) }));
       content.push(slot('context', `${styled('label', 'ЧТО ЭТО МЕНЯЕТ')}\n\n${paragraphs(items[0].why_it_matters_ru)}`));
       elements.push(rule('context-rule', at(0, -4, '#context')));
@@ -175,24 +175,25 @@ export function buildAutomatic(rawIssue, base) {
   const config = editionConfig(base);
   config.footer.elements = config.footer.elements.map(element => element.id === 'footer-name'
     ? { ...element, content: `THE AGENT TIMES / № ${plain(issue.issue_id)} / ${issue.items.length} МАТЕРИАЛОВ` } : element);
-  const order = ['tech', 'salavat', 'tottenham', 'interesting', 'humor'];
+  const order = [...new Set([...Object.keys(issue.run_stats?.section_targets ?? {}), ...issue.items.map(group)])];
+  const topics = [...new Set(issue.items.map(item => item.section_short_label || sectionLabel(item)))].join(' · ').slice(0, 60);
   const remaining = [...issue.items].sort((a, b) => order.indexOf(group(a)) - order.indexOf(group(b)));
   const pages = [];
   while (remaining.length) {
     const cover = pages.length === 0;
     const sameGroup = remaining.findIndex(item => group(item) !== group(remaining[0]));
     let available = sameGroup < 0 ? remaining.length : sameGroup;
-    if (remaining[available]?.section === 'humor' && available + 1 === remaining.length) available++;
+    if (isHumor(remaining[available]) && available + 1 === remaining.length) available++;
     // Avoid dedicating most of a page to the final lone sports story when
     // the remaining short section and joke can share a newspaper page.
     if (available === 1 && remaining.length <= 4) available = remaining.length;
     const options = [];
-    const maxCount = available === 4 && remaining[3].section === 'humor' ? 4 : Math.min(3, available);
+    const maxCount = available === 4 && isHumor(remaining[3]) ? 4 : Math.min(3, available);
     for (let count = maxCount; count >= 1; count--) {
       const kinds = count === 4 ? ['four-up'] : count === 3 ? ['triple', 'mosaic', 'stacked'] : count === 2
         ? ['asymmetric', 'parallel', 'stacked'] : ['feature'];
       for (const kind of kinds) {
-        const option = candidate(remaining.slice(0, count), kind, cover, date, issue.issue_id);
+        const option = candidate(remaining.slice(0, count), kind, cover, date, issue.issue_id, topics);
         const probeConfig = { ...config, pageTemplates: [option.template] };
         const doc = buildDocument({ markdown: pageMarkdown('probe', option.content) }, probeConfig);
         if (doc.pages.length !== 1 || fatalWarnings(doc).length) continue;
@@ -216,7 +217,7 @@ export function buildAutomatic(rawIssue, base) {
       }
     }
     if (!options.length) {
-      const option = candidate([remaining[0]], 'feature', cover, date, issue.issue_id, false);
+      const option = candidate([remaining[0]], 'feature', cover, date, issue.issue_id, topics, false);
       option.template.frames = option.template.frames.map(f => f.name === 'a0-body'
         ? { ...f, overflow: { continueIn: 'template:auto-continuation', mark: 'Продолжение на стр. {page}', fromMark: 'Продолжение со стр. {page}' } } : f);
       options.push(option);

@@ -58,6 +58,7 @@ def collect_source(source: dict, *, now: dt.datetime | None = None, limit: int |
             for item in items:
                 item["source_id"] = source_id
                 item["metadata"].update(_source_metadata(source))
+                item["tags"] = sorted(set(item.get("tags", []) + source.get("topics", [])))
             return SourceResult(source_id, source_type, _limit_items(items, limit))
 
         if source_type in {"rss", "atom", "habr"}:
@@ -70,7 +71,7 @@ def collect_source(source: dict, *, now: dt.datetime | None = None, limit: int |
 
         if source_type == "arxiv":
             params = {
-                "search_query": source.get("search_query", "cat:cs.AI"),
+                "search_query": source["search_query"],
                 "start": "0",
                 "max_results": str(min(source.get("max_results", 100), limit) if limit is not None else source.get("max_results", 100)),
                 "sortBy": "submittedDate",
@@ -91,7 +92,7 @@ def collect_source(source: dict, *, now: dt.datetime | None = None, limit: int |
 
         if source_type == "openalex":
             items = []
-            phrases = source.get("queries", ["AI agents tool use"])
+            phrases = source["queries"]
             start = (now - dt.timedelta(days=90)).date().isoformat()
             end = now.date().isoformat()
             for phrase in phrases:

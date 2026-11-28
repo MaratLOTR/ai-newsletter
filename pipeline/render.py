@@ -12,6 +12,8 @@ import tempfile
 from functools import lru_cache
 from pathlib import Path
 
+from .settings import default_topics
+
 try:
     from jsonschema import Draft202012Validator
 except ImportError:  # pragma: no cover - optional dependency
@@ -41,7 +43,7 @@ ISSUE_SCHEMA = {
             "properties": {
                 "id": {"type": "string"},
                 "rank": {"type": "integer", "minimum": 1, "maximum": 15},
-                "section": {"enum": ["news", "engineering", "research", "salavat", "tottenham", "interesting", "humor"]},
+                "section": {"type": "string", "minLength": 1},
                 "source_name": {"type": "string"},
                 "source_url": {"type": "string"},
                 "score": {"type": "object", "required": ["total"]},
@@ -117,10 +119,7 @@ def to_typst(issue: dict, *, page_plan: list[dict] | None = None) -> str:
     items = issue.get("items", [])
     parts = [
         *_typst_preamble(issue),
-        _masthead(" / ".join(dict.fromkeys(
-            {"salavat": "САЛАВАТ", "tottenham": "ТОТТЕНХЭМ", "interesting": "ЛЮБОПЫТНОЕ", "humor": "ЮМОР"}.get(item.get("section"), "ТЕХНОЛОГИИ")
-            for item in items
-        )) or "ТЕХНОЛОГИИ", personal=any(item.get("section") in {"salavat", "tottenham", "interesting", "humor"} for item in items)),
+        _masthead(" / ".join(dict.fromkeys(_short_section_label(item) for item in items))),
         _cover_page(items),
     ]
     for page_number, page in enumerate(page_plan if page_plan is not None else _editorial_plan(items[1:]), start=2):
@@ -311,10 +310,9 @@ def _limitations(item: dict, limit: int = 360) -> str:
 {_copy_markup(copy)}'''
 
 
-def _masthead(topic_line: str, *, personal: bool = False) -> str:
-    tagline = "ПЕРСОНАЛЬНАЯ ЕЖЕНЕДЕЛЬНАЯ ГАЗЕТА" if personal else "ЕЖЕНЕДЕЛЬНИК ОБ ИИ И РАЗРАБОТКЕ"
+def _masthead(topic_line: str) -> str:
     return f'''#grid(columns: (1fr, auto),
-  meta([{tagline}], weight: "bold", fill: ink),
+  meta([ПЕРСОНАЛЬНАЯ ГАЗЕТА], weight: "bold", fill: ink),
   meta([№ #text(issue-id)]),
 )
 #v(1mm)
@@ -380,7 +378,7 @@ def _why_markup(item: dict, limit: int = 220) -> str:
     insight, _ = _insight(item)
     if not insight:
         return ""
-    label = "ПОЧЕМУ ЭТО ИНТЕРЕСНО" if item.get("section") in {"salavat", "tottenham", "interesting", "humor"} else "ГЛАВНЫЙ ВЫВОД"
+    label = "ПОЧЕМУ ЭТО ИНТЕРЕСНО" if _section_genre(item) != "general" else "ГЛАВНЫЙ ВЫВОД"
     return f'''#v(2mm)
 #label([{label}])
 #block[
@@ -391,7 +389,7 @@ def _why_markup(item: dict, limit: int = 220) -> str:
 
 def _story_markup(item: dict, *, title_size: float = 18, body_limit: int = 1200, columns: int = 1, deck_limit: int = 150, insight: bool = False, copy_scale: float = 1) -> str:
     copy = _article_copy(item)
-    body = copy if item.get("section") == "humor" and not item.get("satire") else _excerpt(copy, int(body_limit * copy_scale))
+    body = copy if _section_genre(item) == "humor" and not item.get("satire") else _excerpt(copy, int(body_limit * copy_scale))
     return f'''#label([#text({_typst_string(_section_label(item))})])
 {_heading(item, title_size, title_limit=140 if title_size >= 18 else 110)}
 {_deck_markup(item, deck_limit) if deck_limit else ""}
@@ -411,7 +409,7 @@ def _sidebar_stories(items: list[dict], page_number: int, copy_scale: float) -> 
     lead = _story_markup(items[0], title_size=24, body_limit=1750, columns=2, deck_limit=200, insight=True, copy_scale=copy_scale)
     rail = '\n#v(3mm)\n#rule()\n#v(3mm)\n'.join(
         _story_markup(item, title_size=16 if len(items) == 2 else 14,
-                      body_limit=1250 if len(items) == 2 else 650 if item.get("section") == "humor" else 550,
+                      body_limit=1250 if len(items) == 2 else 650 if _section_genre(item) == "humor" else 550,
                       deck_limit=120 if len(items) == 2 else 0, copy_scale=copy_scale)
         for item in items[1:]
     )
@@ -429,8 +427,8 @@ def _sidebar_stories(items: list[dict], page_number: int, copy_scale: float) -> 
 
 
 def _article_page(items: list[dict], page_number: int, *, copy_scale: float = 1) -> str:
-    humor_rail = len(items) == 3 and any(item.get("section") == "humor" for item in items)
-    if humor_rail or len(items) == 4 and items[0].get("section") == "humor":
+    humor_rail = len(items) == 3 and any(_section_genre(item) == "humor" for item in items)
+    if humor_rail or len(items) == 4 and _section_genre(items[0]) == "humor":
         lead_index = max(range(len(items)), key=lambda index: len(_article_copy(items[index])))
         items = [items[lead_index], *items[:lead_index], *items[lead_index + 1:]]
     section = _section_label(items[0])
@@ -514,17 +512,28 @@ def _article_page(items: list[dict], page_number: int, *, copy_scale: float = 1)
 '''
 
 
+def _legacy_section(item: dict) -> dict:
+    return default_topics().get("sections", {}).get(item.get("section"), {})
+
+
+def _section_genre(item: dict) -> str:
+    return item.get("section_genre") or _legacy_section(item).get("genre", "general")
+
+
+def _short_section_label(item: dict) -> str:
+    return item.get("section_short_label") or _legacy_section(item).get("short_label", "ТЕХНОЛОГИИ")
+
+
 def _section_label(item: dict) -> str:
     if item.get("satire"):
-        return "ЮМОР / САТИРА"
+        return f"{_short_section_label(item)} / САТИРА"
+    label = item.get("section_label") or _legacy_section(item).get("label")
+    if label:
+        return label
     return {
         "research": "ИССЛЕДОВАНИЯ / МОДЕЛИ",
         "engineering": "ИНЖЕНЕРИЯ / ИНСТРУМЕНТЫ",
         "news": "НОВОСТИ / ЭКОСИСТЕМА",
-        "salavat": "ХОККЕЙ / САЛАВАТ ЮЛАЕВ",
-        "tottenham": "ФУТБОЛ / ТОТТЕНХЭМ",
-        "interesting": "НАУКА / ЛЮБОПЫТНОЕ",
-        "humor": "ЮМОР / АНЕКДОТ",
     }.get(item.get("section"), "ТЕХНОЛОГИИ")
 
 

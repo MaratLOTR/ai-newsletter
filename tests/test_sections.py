@@ -8,10 +8,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from pipeline.main import _parse_section_targets, build
-from pipeline.ranking import classify, combine_score, sports_team_excluded
-from pipeline.render import _article_page, _editorial_plan, _section_label, to_typst
-from pipeline.sources import collect_source
+from pipeline.main import _parse_section_targets, build, collect
+from pipeline.ranking import classify, combine_score, editorial_context, sports_team_excluded
+from pipeline.render import _article_page, _editorial_plan, _section_label, to_markdown, to_typst
+from pipeline.sources import SourceResult, collect_source
 from pipeline.storage import Store
 from test_collection import article
 
@@ -58,7 +58,7 @@ class SectionTests(unittest.TestCase):
 
     def test_rss_and_telegram_propagate_section_and_satire(self):
         for source_type in ("rss", "telegram"):
-            source = {"id": "satire", "type": source_type, "url": "https://example.org/feed", "section": "humor", "satire": True}
+            source = {"id": "satire", "type": source_type, "url": "https://example.org/feed", "section": "humor", "satire": True, "topics": ["cartoons"]}
             parser = "parse_feed" if source_type == "rss" else "parse_telegram"
             with patch("pipeline.sources.fetch_text", return_value="body"), patch(
                 "pipeline.sources." + parser, return_value=[{"metadata": {}, "tags": []}]
@@ -66,6 +66,7 @@ class SectionTests(unittest.TestCase):
                 item = collect_source(source).items[0]
             self.assertEqual(item["metadata"]["section"], "humor")
             self.assertTrue(item["metadata"]["satire"])
+            self.assertEqual(item["tags"], ["cartoons"])
 
     def test_section_limits_override_and_shortage_without_substitution(self):
         groups = ("tech", "salavat", "tottenham", "interesting", "humor")
@@ -137,11 +138,75 @@ class SectionTests(unittest.TestCase):
         self.assertEqual([item["id"] for page in pages for item in page["items"]], [item["id"] for item in items])
 
     def test_cli_limits_validate_names_counts_and_duplicates(self):
-        self.assertEqual(_parse_section_targets("tech=8,salavat=2,humor=0"), {"tech": 8, "salavat": 2, "humor": 0})
+        self.assertEqual(_parse_section_targets("tech=8,astrophysics=2,history=0"), {"tech": 8, "astrophysics": 2, "history": 0})
         self.assertEqual(_parse_section_targets("none"), {})
-        for value in ("unknown=1", "tech=-1", "tech=1.5", "tech=1,tech=2", "tech", ""):
+        for value in ("bad id=1", "tech=-1", "tech=1.5", "tech=1,tech=2", "tech", ""):
             with self.assertRaises(argparse.ArgumentTypeError):
                 _parse_section_targets(value)
+
+    def test_custom_configs_control_collection_selection_and_rendering(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            config, topics, db = root / "sources.json", root / "topics.json", root / "items.sqlite3"
+            sources = [
+                {"id": "science", "type": "rss", "name": "Научный журнал"},
+                {"id": "archive", "type": "atom", "name": "Архив", "section": "history"},
+                {"id": "removed", "type": "rss", "name": "Выключенная лента"},
+            ]
+            settings = {
+                "topics": {"astronomy": ["ЭкзоПЛАНЕТ"]},
+                "exclude": ["Гороскоп"],
+                "sections": {
+                    "astronomy": {"label": "АСТРОНОМИЯ", "short_label": "КОСМОС"},
+                    "history": {"label": "ИСТОРИЯ", "exclude": ["реклама"]},
+                },
+                "section_targets": {"astronomy": 1, "history": 1},
+            }
+            config.write_text(json.dumps({"sources": sources}))
+            topics.write_text(json.dumps(settings))
+
+            def fetch(source, *, limit):
+                titles = {
+                    "science": ["Открыта экзопланета", "Гороскоп и экзопланета", "Agent tools"],
+                    "archive": ["Найдены письма XIX века", "Реклама архива"],
+                    "removed": ["Снимок экзопланеты"],
+                }
+                source_id = source["id"]
+                items = [dict(article(f"{source_id}-{index}", source_id), title=title)
+                         for index, title in enumerate(titles[source_id])]
+                return SourceResult(source_id, source["type"], items)
+
+            with patch("pipeline.main.collect_source", side_effect=fetch):
+                self.assertEqual(collect(config, db)["items"], 6)
+            sources[-1]["enabled"] = False
+            config.write_text(json.dumps({"sources": sources}))
+            score = {
+                "relevance": 5, "novelty": 5, "practical_value": 5, "evidence_quality": 5,
+                "durable_value": 5, "headline_ru": "Заголовок", "summary_ru": "Текст выпуска.",
+            }
+            with patch.dict(os.environ, {"DEEPSEEK_API_KEY": "test"}, clear=True), patch("pipeline.main.write_issue"), patch(
+                "pipeline.main.deepseek_score", return_value=score,
+            ) as model:
+                with self.assertRaisesRegex(ValueError, "section_targets"):
+                    build(config, topics, db, root, section_targets={"unknown": 1})
+                issue = build(config, topics, db, root, max_items=2)
+                self.assertEqual(issue["run_stats"]["candidates"], 2)
+                self.assertEqual(issue["run_stats"]["section_counts"], settings["section_targets"])
+                self.assertEqual({item["source_name"] for item in issue["items"]}, {"Архив", "Научный журнал"})
+                contexts = {context["section"]: context for context in (
+                    editorial_context(call.args[0]) for call in model.call_args_list
+                )}
+                self.assertEqual(contexts["astronomy"]["topics"], settings["topics"])
+                self.assertIn("АСТРОНОМИЯ", to_markdown(issue))
+                model.reset_mock()
+                settings["sections"]["astronomy"]["short_label"] = "ПЛАНЕТЫ"
+                settings["sections"]["astronomy"]["label"] = "ЭКЗОПЛАНЕТЫ"
+                topics.write_text(json.dumps(settings))
+                updated = build(config, topics, db, root, max_items=2)
+                model.assert_called_once()
+            self.assertIn("КОСМОС", to_typst(issue))
+            self.assertIn("ПЛАНЕТЫ", to_typst(updated))
+            self.assertIn("ЭКЗОПЛАНЕТЫ", to_markdown(updated))
 
 
 if __name__ == "__main__":

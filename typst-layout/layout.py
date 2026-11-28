@@ -51,12 +51,16 @@ def from_pipeline(issue):
         if item['source_url'] in urls:
             raise ValueError('Duplicate collector source URL')
         urls.add(item['source_url'])
-        section = sections.get(item.get('section'), 'МАТЕРИАЛЫ')
+        section = item.get('section_label') or sections.get(item.get('section'), 'МАТЕРИАЛЫ')
+        short_label = item.get('section_short_label') or section
         if item.get('satire'):
-            section += ' / САТИРА'
+            section = short_label + ' / САТИРА'
         article = dict(id=item['id'], title=item['headline_ru'], body=item['summary_ru'],
-                       section=section, source=item['source_name'], url=item['source_url'],
+                       section=section, section_short_label=short_label,
+                       source=item['source_name'], url=item['source_url'],
                        priority=max(1, 10 - index), required=True)
+        if item.get('section_genre'):
+            article['section_genre'] = item['section_genre']
         if item.get('deck_ru'):
             article['deck'] = item['deck_ru']
         if isinstance(item.get('image'), dict) and item['image'].get('path'):
@@ -97,7 +101,7 @@ def load_issue(path, *, pipeline_format=False):
             raise ValueError('priority must be an integer from 1 to 10')
         if type(a.get('required', True)) is not bool:
             raise ValueError('required must be boolean')
-        for field in ('deck', 'caption', 'url', 'short_body'):
+        for field in ('deck', 'caption', 'url', 'short_body', 'section_short_label', 'section_genre'):
             if field in a and (not isinstance(a[field], str) or not a[field].strip()):
                 raise ValueError(f'{field} must be a nonempty string when supplied')
         if a.get('url') and not a['url'].startswith(('https://', 'http://')):
@@ -119,6 +123,8 @@ def load_issue(path, *, pipeline_format=False):
                     continue
                 raise ValueError(f'Image not found: {image}')
             a['image'] = str(image)
+    labels = dict.fromkeys(article.get('section_short_label', article['section']) for article in articles)
+    issue['topic_line'] = ' · '.join(labels)[:60]
     return issue
 
 

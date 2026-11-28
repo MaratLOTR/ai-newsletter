@@ -15,26 +15,21 @@ import datetime as dt
 import json
 import logging
 import os
+import re
 import time
 from pathlib import Path
 
 from .net import FetchError, fetch_bytes, fetch_text
 from .images import obtain_image
-from .ranking import PERSONAL_SECTIONS, SPORTS_SECTIONS, combine_score, deepseek_score, classify, sports_team_excluded
+from .ranking import classify, combine_score, deepseek_score, editorial_context, sports_team_excluded
 from .render import write_issue, write_newspaper
+from .settings import DEFAULT_SOURCES, DEFAULT_TOPICS, ROOT, default_topics, load_json
 from .sources import collect_source
 from .storage import Store, now_iso, stable_id
 
 
-ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_CONFIG = ROOT / "config" / "sources.json"
-DEFAULT_TOPICS = ROOT / "config" / "topics.json"
 DEFAULT_DB = ROOT / "data" / "newsletter.sqlite3"
 DEFAULT_OUTPUT = ROOT / "output" / "issues"
-
-
-def load_json(path: str | Path) -> dict:
-    return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
 def load_env(path: str | Path = ROOT / ".env") -> None:
@@ -57,11 +52,25 @@ def load_env(path: str | Path = ROOT / ".env") -> None:
         os.environ.setdefault(key, value)
 
 
+def _enabled_sources(path: str | Path) -> dict:
+    configured = load_json(path).get("sources")
+    if not isinstance(configured, list) or any(not isinstance(source, dict) for source in configured):
+        raise ValueError(f"{path}: sources должен быть списком объектов")
+    sources = {}
+    for source in configured:
+        source_id = source.get("id")
+        if not isinstance(source_id, str) or not source_id.strip() or source_id in sources:
+            raise ValueError(f"{path}: у каждого источника должен быть уникальный непустой id")
+        if "section" in source and (not isinstance(source["section"], str) or not source["section"].strip()):
+            raise ValueError(f"{path}: section источника {source_id} должна быть непустой строкой")
+        sources[source_id] = source
+    return {source_id: source for source_id, source in sources.items() if source.get("enabled", True)}
+
+
 def collect(config_path: str | Path, db_path: str | Path, *, max_fetched: int = 30) -> dict:
     if max_fetched < 1:
         raise ValueError("max_fetched must be positive")
-    config = load_json(config_path)
-    sources = [source for source in config.get("sources", []) if source.get("enabled", True)]
+    sources = list(_enabled_sources(config_path).values())
     store = Store(db_path)
     stats = {"sources": 0, "items": 0, "item_ids": [], "errors": []}
     seen: set[str] = set()
@@ -134,16 +143,34 @@ def _fetch_full_text(item: dict) -> str:
     return item.get("text", "")
 
 
+def _keyword_list(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(word, str) and word.strip() for word in value)
+
+
 def build(config_path: str | Path, topic_path: str | Path, db_path: str | Path, output_dir: str | Path, *, as_of: dt.datetime | None = None, days: int = 7, max_items: int = 15, item_ids: list[str] | None = None, min_score: float = 65, section_targets: dict | None = None) -> dict:
     topic_config = load_json(topic_path)
     topics = topic_config.get("topics", {})
+    excludes = topic_config.get("exclude", [])
+    sections = topic_config["sections"] if "sections" in topic_config else default_topics().get("sections", {})
+    if not isinstance(topics, dict) or not all(_keyword_list(words) for words in topics.values()) or not _keyword_list(excludes):
+        raise ValueError(f"{topic_path}: темы и exclude должны содержать списки ключевых слов")
+    if not isinstance(sections, dict) or any(
+        not isinstance(section, dict)
+        or section.get("genre", "general") not in ("general", "news", "sports", "humor")
+        or section.get("team_scope") not in (None, "men_first_team")
+        or not _keyword_list(section.get("exclude", []))
+        or any(not isinstance(section[key], str) or not section[key].strip() for key in ("label", "short_label") if key in section)
+        for section in sections.values()
+    ):
+        raise ValueError(f"{topic_path}: проверьте записи в sections")
     targets = topic_config.get("section_targets", {}) if section_targets is None else section_targets
+    source_config = _enabled_sources(config_path)
+    known_sections = set(sections) | {"tech"} | {source.get("section") for source in source_config.values()}
     if not isinstance(targets, dict) or any(
-        key not in PERSONAL_SECTIONS | {"tech"} or type(value) is not int or value < 0
+        not key or key not in known_sections or type(value) is not int or value < 0
         for key, value in targets.items()
     ):
-        raise ValueError("section_targets: ожидается словарь рубрик tech/salavat/tottenham/interesting/humor с целыми лимитами >= 0")
-    source_config = {source["id"]: source for source in load_json(config_path).get("sources", [])}
+        raise ValueError("section_targets: укажите рубрики из конфигов и целые лимиты >= 0")
     start, end = _period(as_of, days)
     store = Store(db_path)
     try:
@@ -157,23 +184,40 @@ def build(config_path: str | Path, topic_path: str | Path, db_path: str | Path, 
         reused_scores = 0
         new_scores = 0
         api_key = os.getenv("DEEPSEEK_API_KEY")
-        for index, item in enumerate(rows, 1):
-            source = source_config.get(item["source_id"], {})
-            item.setdefault("metadata", {}).update({key: source[key] for key in ("section", "satire") if key in source})
-            matches, excluded = classify(item, topics)
+        for item in rows:
+            source = source_config.get(item["source_id"])
+            if source is None:
+                continue
+            metadata = item["metadata"]
+            section = metadata["section"] = source.get("section")
+            metadata["satire"] = source.get("satire", False)
+            if "trust_weight" in source:
+                metadata["trust_weight"] = source["trust_weight"]
+            item["section_settings"] = sections.get(section, {})
+            matches, excluded = classify(item, topics, exclude=excludes)
             if excluded or not matches:
                 continue
-            if item["metadata"].get("section") == "humor" and not item["metadata"].get("satire"):
+            if not section:
+                section = next((name for name in matches if name in sections), None)
+                if section:
+                    metadata["section"] = section
+                    item["section_settings"] = sections[section]
+                    if classify(item, topics, exclude=excludes)[1]:
+                        continue
+            item["topic_keywords"] = {name: topics.get(name, []) for name in matches}
+            genre = item["section_settings"].get("genre", "general")
+            if genre == "humor" and not metadata["satire"]:
                 # Keep the entire joke, including its punchline, within the shortest article layout.
                 if not item.get("text", "").strip() or len(item["text"]) > 650:
                     continue
             score = store.get_score(item["id"], "deepseek")
-            if score and score.get("headline_ru") and score.get("summary_ru"):
-                if item["metadata"].get("section") in PERSONAL_SECTIONS:
-                    score = combine_score(item, score, topics)
+            if (score and score.get("headline_ru") and score.get("summary_ru")
+                    and (not api_key or score.get("editorial_context") == editorial_context(item))):
+                if section:
+                    score = combine_score(item, score, topics, exclude=excludes)
                 reused_scores += 1
             else:
-                score = combine_score(item, None, topics)
+                score = combine_score(item, topics=topics, exclude=excludes)
             item["score"] = score
             candidates.append(item)
 
@@ -191,11 +235,12 @@ def build(config_path: str | Path, topic_path: str | Path, db_path: str | Path, 
         for item in selected:
             if len(final_items) >= max_items:
                 break
-            section = _section(item, item["score"])
-            group = section if section in PERSONAL_SECTIONS else "tech"
+            group = item["metadata"].get("section") or "tech"
+            settings = item["section_settings"]
+            genre = settings.get("genre", "general")
             if targets and section_counts.get(group, 0) >= targets.get(group, 0):
                 continue
-            if group != "humor" and len(item.get("full_text", "")) < 300 and (group != "tech" or item.get("score", {}).get("total", 0) >= min_score):
+            if genre != "humor" and len(item.get("full_text", "")) < 300 and (group != "tech" or item.get("score", {}).get("total", 0) >= min_score):
                 full = _fetch_full_text(item)
                 if full and full != item.get("full_text", ""):
                     store.update_full_text(item["id"], full)
@@ -206,8 +251,8 @@ def build(config_path: str | Path, topic_path: str | Path, db_path: str | Path, 
                 try:
                     logging.info("build: preparing Russian copy — %s", item.get("title", "")[:100])
                     model_score = deepseek_score(item, api_key, os.getenv("DEEPSEEK_MODEL", "deepseek-flash"))
-                    final_score = combine_score(item, model_score, topics)
-                    store.save_score(item["id"], "deepseek", final_score)
+                    final_score = combine_score(item, model_score, topics, exclude=excludes)
+                    store.save_score(item["id"], "deepseek", {**final_score, "editorial_context": editorial_context(item)})
                 except FetchError as exc:
                     logging.warning("Skipping material without editorial copy: %s", exc)
                     continue
@@ -220,19 +265,26 @@ def build(config_path: str | Path, topic_path: str | Path, db_path: str | Path, 
                     item.get("title", "")[:80], final_score.get("total"), final_score.get("relevance"),
                 )
                 continue
-            if group == "humor" and not item["metadata"].get("satire"):
+            if genre == "humor" and not item["metadata"].get("satire"):
                 final_score = {**final_score, "headline_ru": "Анекдот дня", "deck_ru": "",
                                "summary_ru": item["text"].strip(), "why_it_matters_ru": "", "limitations_ru": []}
+            source = source_config[item["source_id"]]
+            section = _section(item, final_score)
+            label = settings.get("label", section.replace("-", " ").replace("_", " ").upper())
             final_items.append({
                 "id": item["id"],
                 "rank": len(final_items) + 1,
-                "section": _section(item, final_score),
-                "team_scope": "men_first_team" if group in SPORTS_SECTIONS else None,
+                "section": section,
+                "section_group": group,
+                "section_genre": genre,
+                **({"section_label": label, "section_short_label": settings.get("short_label", label)}
+                   if item["metadata"].get("section") else {}),
+                "team_scope": settings.get("team_scope"),
                 "satire": bool(item["metadata"].get("satire")),
-                "topic": (final_score.get("matched_topics") or ["general"])[0],
+                "topic": item["metadata"].get("section") or next(iter(item["topic_keywords"])),
                 "source_type": item["source_type"],
-                "source_name": source_config.get(item["source_id"], {}).get("name", item["source_id"]),
-                "source_url": item.get("canonical_url") or source_config.get(item["source_id"], {}).get("url", ""),
+                "source_name": source.get("name", item["source_id"]),
+                "source_url": item.get("canonical_url") or source.get("url", ""),
                 "canonical_url": item.get("canonical_url", ""),
                 "published_at": item.get("published_at"),
                 "publication_status": item.get("metadata", {}).get("publication_status", "material"),
@@ -307,7 +359,7 @@ def _select(candidates: list[dict]) -> list[dict]:
 
 def _section(item: dict, score: dict) -> str:
     section = item.get("metadata", {}).get("section")
-    if section in PERSONAL_SECTIONS:
+    if section:
         return section
     category = score.get("category")
     if category in {"research", "engineering", "news"}:
@@ -364,18 +416,18 @@ def _parse_section_targets(value: str) -> dict:
     try:
         pairs = [part.split("=") for part in value.split(",")]
         targets = {key: int(count) for key, count in pairs}
-        if len(targets) != len(pairs) or any(key not in PERSONAL_SECTIONS | {"tech"} or count < 0 for key, count in targets.items()):
+        if len(targets) != len(pairs) or any(not re.fullmatch(r"[\w-]+", key) or count < 0 for key, count in targets.items()):
             raise ValueError
         return targets
     except ValueError as exc:
-        raise argparse.ArgumentTypeError("Используйте tech=8,salavat=2,tottenham=2,interesting=2,humor=1 или none") from exc
+        raise argparse.ArgumentTypeError("Используйте рубрика=число,рубрика=число или none") from exc
 
 
 def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="The Agent Times information pipeline")
     parser.add_argument("command", choices=["collect", "build", "render", "run-once", "scheduler"])
-    parser.add_argument("--config", default=str(DEFAULT_CONFIG))
-    parser.add_argument("--topics", default=str(DEFAULT_TOPICS))
+    parser.add_argument("--sources", "--config", dest="config", default=str(DEFAULT_SOURCES), help="Sources JSON (default: config/sources.json)")
+    parser.add_argument("--topics", default=str(DEFAULT_TOPICS), help="Topics and sections JSON (default: config/topics.json)")
     parser.add_argument("--db", default=str(DEFAULT_DB))
     parser.add_argument("--output", default=str(DEFAULT_OUTPUT))
     parser.add_argument("--issue", help="Saved issue JSON for offline PDF rendering (default: <output>/latest.json)")
@@ -384,7 +436,7 @@ def make_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-items", type=int, choices=range(1, 16), default=15, help="Target number of accepted stories; rejected candidates are replaced from the collected batch")
     parser.add_argument("--max-fetched", type=int, default=30, help="Maximum total unique materials collected across all sources")
     parser.add_argument("--min-score", type=float, default=65, help="Minimum final editorial score, 0–100 (default: 65)")
-    parser.add_argument("--section-targets", type=_parse_section_targets, help="Section limits, e.g. tech=8,salavat=2,tottenham=2,interesting=2,humor=1; none disables limits (default: topics config)")
+    parser.add_argument("--section-targets", type=_parse_section_targets, help="Section limits, e.g. tech=8,books=2; none disables limits (default: topics config)")
     return parser
 
 

@@ -11,14 +11,15 @@ class LayoutTests(unittest.TestCase):
     def test_pipeline_adapter_preserves_copy_and_source(self):
         raw = dict(issue_id='2026-W46', generated_at='2026-11-12T22:00:00+00:00', items=[
             dict(id='a', headline_ru='Заголовок', summary_ru='Полный подготовленный текст.',
-                 source_name='Источник', source_url='https://example.com/a', section='humor', satire=True)
+                 source_name='Источник', source_url='https://example.com/a', section='books',
+                 section_label='КНИГИ / РЕЦЕНЗИИ', section_short_label='КНИГИ', satire=True)
         ])
         issue = layout.from_pipeline(raw)
         self.assertEqual(issue['date'], '13.11.2026')
         article = issue['articles'][0]
         self.assertEqual(article['body'], raw['items'][0]['summary_ru'])
         self.assertEqual(article['url'], raw['items'][0]['source_url'])
-        self.assertIn('САТИРА', article['section'])
+        self.assertEqual(article['section'], 'КНИГИ / САТИРА')
         self.assertTrue(article['required'])
 
     def test_pipeline_adapter_rejects_empty_or_unprepared_issue(self):

@@ -43,7 +43,6 @@ if ! $render_only; then
   echo 'Сбор и редакционная подготовка новых материалов...'
   if ! docker compose -f "$project_dir/docker-compose.yml" run --rm -T --no-deps \
     -v "$project_dir/pipeline:/app/pipeline:ro" \
-    -v "$project_dir/config:/app/config:ro" \
     newsletter python -m pipeline.main run-once \
     --max-fetched 30 --max-items 15 --min-score 55 ${collector_args[@]+"${collector_args[@]}"} \
     --output /app/output/issues/postext-auto \

@@ -22,7 +22,7 @@ while [[ "$#" -gt 0 ]]; do
       ;;
     --collect) collect=true; shift ;;
     --pipeline-issue) layout_args+=("$1"); shift ;;
-    --days|--max-fetched|--max-items|--min-score|--section-targets)
+    --days|--max-fetched|--max-items|--min-score|--section-targets|--sources|--config|--topics)
       if [[ "$#" -lt 2 || -z "$2" || "$2" == --* ]]; then
         echo "После $1 укажи значение." >&2
         exit 2
@@ -71,7 +71,6 @@ if $collect; then
   echo 'Сбор статей и редакционная подготовка...'
   if ! docker compose -f "$project_dir/docker-compose.yml" run --rm -T --no-deps \
     -v "$project_dir/pipeline:/app/pipeline:ro" \
-    -v "$project_dir/config:/app/config:ro" \
     -v "$layout_dir/build/collection:/app/output/issues/typst-auto" \
     newsletter python -m pipeline.main run-once \
     --max-fetched 30 --max-items 15 --min-score 55 \

@@ -39,12 +39,14 @@ assert(long.doc.pages.length > 1, 'A long article must continue onto another pag
 assert.equal((long.markdown.match(/^Источник: /gm) ?? []).length, 1);
 
 const mixed = buildAutomatic(issue([
-  article(0), article(1), { ...article(2), section: 'tottenham' },
+  article(0), article(1), { ...article(2), section: 'books', section_label: 'КНИЖНЫЕ ОБЗОРЫ', section_short_label: 'КНИГИ' },
   { ...article(3), section: 'interesting' }, { ...article(4), section: 'interesting' },
   { ...article(5, 1), section: 'humor', deck_ru: '' },
 ]), prototypeConfig);
 assert.equal(mixed.plan.at(-1).composition, 'four-up', 'The last short sections should share a page');
 assert.equal(mixed.plan.flatMap(page => page.articleIds).length, 6);
+assert(mixed.markdown.includes('КНИЖНЫЕ ОБЗОРЫ'));
+assert(mixed.markdown.includes('КНИГИ'));
 
 const previous = await readFile('/output/agent-times-auto.pdf').catch(() => undefined);
 await writeFile('/tmp/postext-empty-issue.json', JSON.stringify(issue([])));

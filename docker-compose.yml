@@ -9,5 +9,6 @@ services:
       OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
       HF_TOKEN: ${HF_TOKEN:-}
     volumes:
+      - ./config:/app/config:ro
       - ./data:/app/data
       - ./output/issues:/app/output/issues

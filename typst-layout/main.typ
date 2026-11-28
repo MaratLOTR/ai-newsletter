@@ -2,6 +2,7 @@
 #let issue = json(sys.inputs.at("issue"))
 #let shapes = json(sys.inputs.at("shapes"))
 #let plan = if "plan" in sys.inputs { json(sys.inputs.at("plan")) } else { none }
+#let topic-line = issue.at("topic_line", default: "")
 #let ink = rgb("#191919")
 #let muted = rgb("#555555")
 #let accent = rgb("#963f32")
@@ -42,7 +43,9 @@
     #block(above: 2mm, below: 2.3mm)[
       #set par(justify: false, leading: 0.3em)
       #text(size: shape.headline * 1pt, weight: "bold",
-        style: if a.section.contains("ЮМОР") { "italic" } else { "normal" },
+        style: if a.at("section_genre", default: if a.section.contains("ЮМОР") { "humor" } else { "general" }) == "humor" {
+          "italic"
+        } else { "normal" },
         hyphenate: false, a.title)
     ]
     #if a.at("deck", default: "") != "" {
@@ -73,7 +76,7 @@
     rule(weight: 1.4pt)
     block(width: 100%, above: 2mm, below: 1mm)[
       #align(center, text(font: "Arial", size: 6.5pt, tracking: 0.16em, fill: accent,
-        "ТЕХНОЛОГИИ · ЛЮДИ · ИДЕИ"))
+        "ПЕРСОНАЛЬНАЯ ГАЗЕТА"))
     ]
     block(width: 100%, above: 3mm, below: 3mm)[
       #align(center, text(size: 40pt, weight: "bold", "THE AGENT TIMES"))
@@ -82,12 +85,14 @@
     block(width: 100%, above: 2mm, below: 2mm)[
       #grid(columns: (auto, 1fr, auto),
         meta(text(issue.date), size: 7pt),
-        align(center, meta([AI · AGENTS · ENGINEERING · RESEARCH], size: 7pt)),
+        align(center, meta(text(topic-line), size: 7pt)),
         meta([ВЫПУСК № #text(issue.number)], size: 7pt))
     ]
     rule(weight: 1.1pt)
   } else {
-    grid(columns: (1fr, auto), meta([#strong[THE AGENT TIMES] / AI · ИНЖЕНЕРИЯ · ИССЛЕДОВАНИЯ], size: 7pt), meta(text(issue.date), size: 7pt))
+    grid(columns: (1fr, auto),
+      meta([#strong[THE AGENT TIMES]#if topic-line != "" { text(" / " + topic-line) }], size: 7pt),
+      meta(text(issue.date), size: 7pt))
     v(2mm)
     rule()
   }
@@ -137,7 +142,7 @@
     place(bottom + left, block(width: 190mm)[
       #rule()
       #v(1mm)
-      #grid(columns: (1fr, auto), meta([#strong[THE AGENT TIMES] / ТЕХНОЛОГИИ И ПРАКТИКА]),
+      #grid(columns: (1fr, auto), meta([#strong[THE AGENT TIMES] / № #text(issue.number)]),
         text(font: "Arial", size: 8pt, weight: "bold", fill: accent, str(p + 1)))
     ])
     // Non-floating placements do not advance the flow; this anchors the page.

@@ -17,6 +17,32 @@
   "exclude": [
     "travel agent", "chemical agent", "real estate agent", "agent smith"
   ],
+  "sections": {
+    "salavat": {
+      "label": "ХОККЕЙ / САЛАВАТ ЮЛАЕВ",
+      "short_label": "САЛАВАТ",
+      "genre": "sports",
+      "team_scope": "men_first_team",
+      "exclude": ["агидел", "толпар"]
+    },
+    "tottenham": {
+      "label": "ФУТБОЛ / ТОТТЕНХЭМ",
+      "short_label": "ТОТТЕНХЭМ",
+      "genre": "sports",
+      "team_scope": "men_first_team",
+      "exclude": ["агидел", "толпар"]
+    },
+    "interesting": {
+      "label": "НАУКА / ЛЮБОПЫТНОЕ",
+      "short_label": "ЛЮБОПЫТНОЕ",
+      "genre": "news"
+    },
+    "humor": {
+      "label": "ЮМОР / АНЕКДОТ",
+      "short_label": "ЮМОР",
+      "genre": "humor"
+    }
+  },
   "section_targets": {
     "tech": 8,
     "salavat": 2,
