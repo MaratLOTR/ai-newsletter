@@ -1,14 +1,13 @@
 // Общая типографика макета THE AGENT TIMES; генератор встраивает её в выпуск.
 #let ink = rgb("#191919")
 #let muted = rgb("#545454")
-#let accent = rgb("#963F32")
 #let hairline = 0.4pt + rgb("#8A8A8A")
 
 #let meta(body, fill: muted, weight: "regular", size: 7pt) = text(
   font: "PT Sans", size: size, fill: fill, weight: weight, tracking: 0.035em, body,
 )
 
-#set document(title: "THE AGENT TIMES", author: "THE AGENT TIMES")
+#set document(title: publication-name, author: publication-name)
 #set page(
   paper: "a4",
   margin: (x: 10mm, top: 9mm, bottom: 13mm),
@@ -16,7 +15,7 @@
     #line(length: 100%, stroke: hairline)
     #v(1.5mm)
     #grid(columns: (1fr, auto),
-      meta([THE AGENT TIMES / № #text(issue-id)]),
+      meta([#text(publication-name) / № #text(issue-id)]),
       meta([#counter(page).display("1")], weight: "bold", fill: ink),
     )
   ],
@@ -49,7 +48,7 @@
 #let running-head(section) = [
   #grid(columns: (1fr, auto, 1fr),
     meta([#text(issue-date)]),
-    meta([THE AGENT TIMES], weight: "bold", fill: ink),
+    meta(text(publication-name), weight: "bold", fill: ink),
     align(right, meta(section)),
   )
   #v(1.5mm)

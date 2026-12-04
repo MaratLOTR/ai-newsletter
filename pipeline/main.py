@@ -18,18 +18,24 @@ import os
 import re
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from .net import FetchError, fetch_bytes, fetch_text
 from .images import obtain_image
 from .ranking import classify, combine_score, deepseek_score, editorial_context, sports_team_excluded
 from .render import write_issue, write_newspaper
-from .settings import DEFAULT_SOURCES, DEFAULT_TOPICS, ROOT, default_topics, load_json
+from .settings import DEFAULT_SOURCES, DEFAULT_TOPICS, ROOT, check_fields, default_topics, load_json, publication_settings
 from .sources import collect_source
 from .storage import Store, now_iso, stable_id
 
 
 DEFAULT_DB = ROOT / "data" / "newsletter.sqlite3"
 DEFAULT_OUTPUT = ROOT / "output" / "issues"
+URL_SOURCE_TYPES = ("telegram", "rss", "atom", "habr")
+SOURCE_FIELDS = {
+    "id", "type", "name", "section", "topics", "trust_weight", "enabled", "satire",
+    "url", "channel", "search_query", "max_results", "limit", "queries", "per_page",
+}
 
 
 def load_env(path: str | Path = ROOT / ".env") -> None:
@@ -52,19 +58,65 @@ def load_env(path: str | Path = ROOT / ".env") -> None:
         os.environ.setdefault(key, value)
 
 
-def _enabled_sources(path: str | Path) -> dict:
-    configured = load_json(path).get("sources")
+def _configured_sources(path: str | Path, *, strict: bool = False) -> dict:
+    config = load_json(path)
+    if strict:
+        check_fields(config, {"sources"}, str(path))
+    configured = config.get("sources")
     if not isinstance(configured, list) or any(not isinstance(source, dict) for source in configured):
         raise ValueError(f"{path}: sources должен быть списком объектов")
     sources = {}
-    for source in configured:
+    for index, source in enumerate(configured):
+        location = f"{path}: sources[{index}]"
+        if strict:
+            check_fields(source, SOURCE_FIELDS, location)
         source_id = source.get("id")
-        if not isinstance(source_id, str) or not source_id.strip() or source_id in sources:
-            raise ValueError(f"{path}: у каждого источника должен быть уникальный непустой id")
+        if not isinstance(source_id, str) or not source_id.strip():
+            raise ValueError(f"{location}: id должен быть непустой строкой")
+        if source_id in sources:
+            raise ValueError(f"{location}: повторяющийся id источника {source_id!r}")
         if "section" in source and (not isinstance(source["section"], str) or not source["section"].strip()):
-            raise ValueError(f"{path}: section источника {source_id} должна быть непустой строкой")
+            raise ValueError(f"{location}: section источника {source_id!r} должна быть непустой строкой")
+        if strict:
+            _check_source(source, f"{location} ({source_id})")
         sources[source_id] = source
-    return {source_id: source for source_id, source in sources.items() if source.get("enabled", True)}
+    return sources
+
+
+def _check_source(source: dict, location: str) -> None:
+    source_type = source.get("type")
+    if source_type not in (*URL_SOURCE_TYPES, "arxiv", "huggingface", "openalex"):
+        raise ValueError(f"{location}: неизвестный тип источника {source_type!r}")
+    for field in ("name", "channel", "url", "search_query"):
+        if field in source and (not isinstance(source[field], str) or not source[field].strip()):
+            raise ValueError(f"{location}: {field} должно быть непустой строкой")
+    if "url" in source or source_type in URL_SOURCE_TYPES:
+        try:
+            url = urlsplit(source.get("url", ""))
+            valid_url = url.scheme in ("http", "https") and url.hostname and url.port != 0
+        except ValueError:
+            valid_url = False
+        if not valid_url:
+            raise ValueError(f"{location}: url должен быть полным адресом HTTP или HTTPS")
+    if source_type == "arxiv" and "search_query" not in source:
+        raise ValueError(f"{location}: для arxiv нужно поле search_query")
+    if ("queries" in source or source_type == "openalex") and (not source.get("queries") or not _keyword_list(source["queries"])):
+        raise ValueError(f"{location}: queries должен быть непустым списком запросов")
+    if not _keyword_list(source.get("topics", [])):
+        raise ValueError(f"{location}: topics должен быть списком строк")
+    for field in ("enabled", "satire"):
+        if field in source and type(source[field]) is not bool:
+            raise ValueError(f"{location}: {field} должно быть true или false")
+    for field in ("max_results", "limit", "per_page"):
+        if field in source and (type(source[field]) is not int or source[field] < 1):
+            raise ValueError(f"{location}: {field} должно быть положительным целым числом")
+    weight = source.get("trust_weight", 0.8)
+    if type(weight) not in (int, float) or not 0 <= weight <= 1:
+        raise ValueError(f"{location}: trust_weight должно быть числом от 0 до 1")
+
+
+def _enabled_sources(path: str | Path) -> dict:
+    return {key: source for key, source in _configured_sources(path).items() if source.get("enabled", True)}
 
 
 def collect(config_path: str | Path, db_path: str | Path, *, max_fetched: int = 30) -> dict:
@@ -72,7 +124,7 @@ def collect(config_path: str | Path, db_path: str | Path, *, max_fetched: int = 
         raise ValueError("max_fetched must be positive")
     sources = list(_enabled_sources(config_path).values())
     store = Store(db_path)
-    stats = {"sources": 0, "items": 0, "item_ids": [], "errors": []}
+    stats = {"sources": 0, "items": 0, "item_ids": [], "errors": [], "source_counts": {}}
     seen: set[str] = set()
     try:
         for index, source in enumerate(sources):
@@ -82,23 +134,23 @@ def collect(config_path: str | Path, db_path: str | Path, *, max_fetched: int = 
             source_limit = (remaining + len(sources) - index - 1) // (len(sources) - index)
             stats["sources"] += 1
             result = collect_source(source, limit=source_limit)
+            counts = stats["source_counts"][source["id"]] = {"received": len(result.items), "saved": 0}
             if result.error:
                 stats["errors"].append({"source": result.source_id, "error": result.error})
                 logging.warning("source %s failed: %s", result.source_id, result.error)
                 continue
-            accepted = 0
             for item in result.items:
                 item_id = stable_id(item)
                 if item_id in seen:
                     continue
-                if accepted >= source_limit:
+                if counts["saved"] >= source_limit:
                     break
                 store.upsert_item(item)
                 seen.add(item_id)
                 stats["item_ids"].append(item_id)
                 stats["items"] += 1
-                accepted += 1
-            logging.info("source %s: %d items (limit %d)", source["id"], accepted, source_limit)
+                counts["saved"] += 1
+            logging.info("collect: %s: received %d, saved %d (limit %d)", source["id"], counts["received"], counts["saved"], source_limit)
         store.save_collection(stats)
     finally:
         store.close()
@@ -147,8 +199,10 @@ def _keyword_list(value: object) -> bool:
     return isinstance(value, list) and all(isinstance(word, str) and word.strip() for word in value)
 
 
-def build(config_path: str | Path, topic_path: str | Path, db_path: str | Path, output_dir: str | Path, *, as_of: dt.datetime | None = None, days: int = 7, max_items: int = 15, item_ids: list[str] | None = None, min_score: float = 65, section_targets: dict | None = None) -> dict:
+def _topic_settings(topic_path: str | Path, *, strict: bool = False) -> tuple[dict, list, dict, dict]:
     topic_config = load_json(topic_path)
+    if strict:
+        check_fields(topic_config, {"topics", "exclude", "sections", "section_targets"}, str(topic_path))
     topics = topic_config.get("topics", {})
     excludes = topic_config.get("exclude", [])
     sections = topic_config["sections"] if "sections" in topic_config else default_topics().get("sections", {})
@@ -163,14 +217,45 @@ def build(config_path: str | Path, topic_path: str | Path, db_path: str | Path, 
         for section in sections.values()
     ):
         raise ValueError(f"{topic_path}: проверьте записи в sections")
-    targets = topic_config.get("section_targets", {}) if section_targets is None else section_targets
-    source_config = _enabled_sources(config_path)
-    known_sections = set(sections) | {"tech"} | {source.get("section") for source in source_config.values()}
-    if not isinstance(targets, dict) or any(
-        not key or key not in known_sections or type(value) is not int or value < 0
-        for key, value in targets.items()
-    ):
+    if strict:
+        for name, section in sections.items():
+            check_fields(section, {"label", "short_label", "genre", "team_scope", "exclude"}, f"{topic_path}: sections.{name}")
+    return topics, excludes, sections, topic_config.get("section_targets", {})
+
+
+def _check_section_targets(targets: dict, known_sections: set) -> None:
+    if not isinstance(targets, dict) or any(not key or type(value) is not int or value < 0 for key, value in targets.items()):
         raise ValueError("section_targets: укажите рубрики из конфигов и целые лимиты >= 0")
+    unknown = sorted(map(repr, targets.keys() - known_sections))
+    if unknown:
+        raise ValueError(f"section_targets: неизвестные рубрики: {', '.join(unknown)}")
+
+
+def check_config(config_path: str | Path, topic_path: str | Path, section_targets: dict | None = None) -> None:
+    sources = _configured_sources(config_path, strict=True)
+    _, _, sections, targets = _topic_settings(topic_path, strict=True)
+    known_sections = set(sections) | {"tech"}
+    urls = {}
+    for source_id, source in sources.items():
+        if "section" in source and source["section"] not in known_sections:
+            raise ValueError(f"{config_path}: источник {source_id!r} ссылается на неизвестную рубрику {source['section']!r}")
+        if source.get("enabled", True) and source["type"] in URL_SOURCE_TYPES:
+            url = urlsplit(source["url"])._replace(fragment="").geturl()
+            if url in urls:
+                raise ValueError(f"{config_path}: источники {urls[url]!r} и {source_id!r} используют один URL")
+            urls[url] = source_id
+    _check_section_targets(targets, known_sections)
+    if section_targets is not None:
+        _check_section_targets(section_targets, known_sections)
+    publication_settings()
+
+
+def build(config_path: str | Path, topic_path: str | Path, db_path: str | Path, output_dir: str | Path, *, as_of: dt.datetime | None = None, days: int = 7, max_items: int = 15, item_ids: list[str] | None = None, min_score: float = 65, section_targets: dict | None = None) -> dict:
+    topics, excludes, sections, configured_targets = _topic_settings(topic_path)
+    targets = configured_targets if section_targets is None else section_targets
+    source_config = _enabled_sources(config_path)
+    known_sections = set(sections) | {"tech"} | {source["section"] for source in source_config.values() if "section" in source}
+    _check_section_targets(targets, known_sections)
     start, end = _period(as_of, days)
     store = Store(db_path)
     try:
@@ -181,6 +266,7 @@ def build(config_path: str | Path, topic_path: str | Path, db_path: str | Path, 
         rows = store.items_since(start.isoformat(), end.isoformat(), item_ids=item_ids)
         logging.info("build: loaded %d stored items", len(rows))
         candidates = []
+        source_counts = {key: {"in_period": 0, "matched": 0, "selected": 0} for key in source_config}
         reused_scores = 0
         new_scores = 0
         api_key = os.getenv("DEEPSEEK_API_KEY")
@@ -188,6 +274,8 @@ def build(config_path: str | Path, topic_path: str | Path, db_path: str | Path, 
             source = source_config.get(item["source_id"])
             if source is None:
                 continue
+            counts = source_counts[item["source_id"]]
+            counts["in_period"] += 1
             metadata = item["metadata"]
             section = metadata["section"] = source.get("section")
             metadata["satire"] = source.get("satire", False)
@@ -220,6 +308,7 @@ def build(config_path: str | Path, topic_path: str | Path, db_path: str | Path, 
                 score = combine_score(item, topics=topics, exclude=excludes)
             item["score"] = score
             candidates.append(item)
+            counts["matched"] += 1
 
         candidates.sort(key=lambda item: float(item["score"].get("total", 0)), reverse=True)
         selected = _select(candidates)
@@ -302,6 +391,9 @@ def build(config_path: str | Path, topic_path: str | Path, db_path: str | Path, 
                 "tags": item.get("tags", []),
             })
             section_counts[group] = section_counts.get(group, 0) + 1
+            source_counts[item["source_id"]]["selected"] += 1
+        for source_id, counts in source_counts.items():
+            logging.info("build: %s: in period %d, matched %d, selected %d", source_id, counts["in_period"], counts["matched"], counts["selected"])
         if not final_items:
             raise RuntimeError("Нет свежих материалов с готовым текстом; предыдущий выпуск сохранён.")
         final_items.sort(key=lambda item: float(item["score"].get("total", 0)), reverse=True)
@@ -332,6 +424,7 @@ def build(config_path: str | Path, topic_path: str | Path, db_path: str | Path, 
             "period_end": end.date().isoformat(),
             "items": final_items,
             "run_stats": {"candidates": len(candidates), "selected": len(final_items), "target": max_items, "editorial_calls": new_scores, "shortage": shortage, "min_score": min_score,
+                          "source_counts": source_counts,
                           "section_targets": targets, "section_counts": section_counts,
                           "section_shortages": {key: max(0, value - section_counts.get(key, 0)) for key, value in targets.items()}},
         }
@@ -425,7 +518,7 @@ def _parse_section_targets(value: str) -> dict:
 
 def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="The Agent Times information pipeline")
-    parser.add_argument("command", choices=["collect", "build", "render", "run-once", "scheduler"])
+    parser.add_argument("command", choices=["render", "check-config", "collect", "build", "run-once", "scheduler"])
     parser.add_argument("--sources", "--config", dest="config", default=str(DEFAULT_SOURCES), help="Sources JSON (default: config/sources.json)")
     parser.add_argument("--topics", default=str(DEFAULT_TOPICS), help="Topics and sections JSON (default: config/topics.json)")
     parser.add_argument("--db", default=str(DEFAULT_DB))
@@ -441,9 +534,16 @@ def make_parser() -> argparse.ArgumentParser:
 
 
 def main() -> None:
-    load_env()
     parser = make_parser()
     args = parser.parse_args()
+    if args.command == "check-config":
+        try:
+            check_config(args.config, args.topics, args.section_targets)
+        except (OSError, ValueError) as exc:
+            parser.exit(2, f"Ошибка конфигурации: {exc}\n")
+        print("Конфигурация проверена.")
+        return
+    load_env()
     if not 1 <= args.days <= 540:
         parser.error("--days must be between 1 and 540")
     if args.max_fetched < 1:
@@ -452,8 +552,11 @@ def main() -> None:
         parser.error("--min-score must be between 0 and 100")
     logging.basicConfig(level=getattr(logging, args.log_level.upper(), logging.INFO), format="%(asctime)s %(levelname)s %(message)s")
     if args.command == "render":
-        issue = load_json(args.issue or Path(args.output) / "latest.json")
-        typst_path, pdf_path = write_newspaper(args.output, issue)
+        try:
+            issue = load_json(args.issue or Path(args.output) / "latest.json")
+            typst_path, pdf_path = write_newspaper(args.output, issue)
+        except (OSError, ValueError) as exc:
+            parser.exit(2, f"Ошибка сборки PDF: {exc}\n")
         print(json.dumps({"typst": str(typst_path), "pdf": str(pdf_path) if pdf_path else None}, ensure_ascii=False, indent=2))
     elif args.command == "collect":
         print(json.dumps(collect(args.config, args.db, max_fetched=args.max_fetched), ensure_ascii=False, indent=2))

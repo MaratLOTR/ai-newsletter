@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from pipeline.main import _parse_section_targets, build, collect
+from pipeline.main import _parse_section_targets, build, check_config, collect
 from pipeline.ranking import classify, combine_score, editorial_context, sports_team_excluded
 from pipeline.render import _article_page, _editorial_plan, _section_label, to_markdown, to_typst
 from pipeline.sources import SourceResult, collect_source
@@ -144,6 +144,30 @@ class SectionTests(unittest.TestCase):
             with self.assertRaises(argparse.ArgumentTypeError):
                 _parse_section_targets(value)
 
+    def test_check_config_detects_typos_duplicates_and_missing_sections(self):
+        with tempfile.TemporaryDirectory() as temp:
+            sources = Path(temp) / "sources.json"
+            topics = Path(temp) / "topics.json"
+            source = {"id": "news", "type": "rss", "url": "https://example.org/feed", "section": "city"}
+            settings = {"sections": {"city": {"label": "ГОРОД"}}, "section_targets": {"city": 2}}
+            cases = [
+                ([{**source, "sectoin": "city"}], settings, "sectoin"),
+                ([source, source], settings, "повторяющийся id"),
+                ([source, {**source, "id": "other"}], settings, "один URL"),
+                ([{**source, "section": "missing"}], settings, "неизвестную рубрику.*missing"),
+                ([source], {**settings, "section_targets": {"missing": 2}}, "section_targets.*missing"),
+                ([source], {**settings, "sections": {"city": {"lable": "ГОРОД"}}}, "sections.city.*lable"),
+            ]
+            for entries, rules, error in cases:
+                with self.subTest(error=error):
+                    sources.write_text(json.dumps({"sources": entries}), encoding="utf-8")
+                    topics.write_text(json.dumps(rules), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, error):
+                        check_config(sources, topics)
+            sources.write_text(json.dumps({"sources": [source]}), encoding="utf-8")
+            topics.write_text(json.dumps(settings), encoding="utf-8")
+            check_config(sources, topics)
+
     def test_custom_configs_control_collection_selection_and_rendering(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -191,6 +215,10 @@ class SectionTests(unittest.TestCase):
                     build(config, topics, db, root, section_targets={"unknown": 1})
                 issue = build(config, topics, db, root, max_items=2)
                 self.assertEqual(issue["run_stats"]["candidates"], 2)
+                self.assertEqual(issue["run_stats"]["source_counts"], {
+                    "science": {"in_period": 3, "matched": 1, "selected": 1},
+                    "archive": {"in_period": 2, "matched": 1, "selected": 1},
+                })
                 self.assertEqual(issue["run_stats"]["section_counts"], settings["section_targets"])
                 self.assertEqual({item["source_name"] for item in issue["items"]}, {"Архив", "Научный журнал"})
                 contexts = {context["section"]: context for context in (

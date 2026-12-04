@@ -46,6 +46,8 @@ class CollectionTests(unittest.TestCase):
             self.assertEqual(stats["items"], 30)
             self.assertEqual(len(set(stats["item_ids"])), 30)
             self.assertEqual(stats["sources"], 8)
+            self.assertEqual(stats["source_counts"]["0"], {"received": 100, "saved": 4})
+            self.assertEqual(sum(counts["saved"] for counts in stats["source_counts"].values()), 30)
             self.assertEqual([call.kwargs["limit"] for call in fetch_mock.call_args_list], [4, 4, 4, 4, 4, 4, 3, 3])
             store = Store(root / "items.sqlite3")
             try:

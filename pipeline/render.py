@@ -12,7 +12,7 @@ import tempfile
 from functools import lru_cache
 from pathlib import Path
 
-from .settings import default_topics
+from .settings import default_topics, publication_settings
 
 try:
     from jsonschema import Draft202012Validator
@@ -57,20 +57,21 @@ ISSUE_SCHEMA = {
 
 def write_issue(output_dir: str | Path, issue: dict) -> tuple[Path, Path]:
     validate_issue(issue)
+    publication = publication_settings()
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
     issue_id = issue["issue_id"]
     json_path = output / f"{issue_id}.json"
     md_path = output / f"{issue_id}.md"
     json_path.write_text(json.dumps(issue, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    md_path.write_text(to_markdown(issue), encoding="utf-8")
+    md_path.write_text(to_markdown(issue, publication=publication), encoding="utf-8")
     (output / "latest.json").write_text(json_path.read_text(encoding="utf-8"), encoding="utf-8")
     (output / "latest.md").write_text(md_path.read_text(encoding="utf-8"), encoding="utf-8")
-    write_newspaper(output, issue)
+    write_newspaper(output, issue, publication=publication)
     return json_path, md_path
 
 
-def write_newspaper(output_dir: str | Path, issue: dict) -> tuple[Path, Path | None]:
+def write_newspaper(output_dir: str | Path, issue: dict, *, publication: dict | None = None) -> tuple[Path, Path | None]:
     """Render an issue as a newspaper Typst source and, when available, PDF.
 
     The structured issue remains the source of truth.  The generated Typst is
@@ -78,12 +79,14 @@ def write_newspaper(output_dir: str | Path, issue: dict) -> tuple[Path, Path | N
     template's images or on a working directory chosen by the caller.
     """
 
+    publication = publication if publication is not None else publication_settings()
     output = Path(output_dir)
     issue_id = issue["issue_id"]
     typst_path = output / f"{issue_id}.typ"
     typst = shutil.which("typst")
-    page_plan = _measured_plan(issue, typst) if typst else None
-    typst_source = to_typst(issue, page_plan=page_plan)
+    page_plan = _measured_plan(issue, typst, publication=publication) if typst else None
+    typst_source = to_typst(issue, page_plan=page_plan, publication=publication)
+    output.mkdir(parents=True, exist_ok=True)
     typst_path.write_text(typst_source, encoding="utf-8")
     (output / "latest.typ").write_text(typst_source, encoding="utf-8")
 
@@ -106,19 +109,23 @@ def write_newspaper(output_dir: str | Path, issue: dict) -> tuple[Path, Path | N
     return typst_path, pdf_path
 
 
-def _typst_preamble(issue: dict) -> list[str]:
+def _typst_preamble(issue: dict, publication: dict | None) -> list[str]:
+    publication = publication if publication is not None else publication_settings()
     return [
         f'#let issue-id = {_typst_string(issue.get("issue_id", ""))}',
         f'#let issue-date = {_typst_string(_format_date(issue.get("period_end", "")))}',
+        f'#let publication-name = {_typst_string(publication["name"])}',
+        f'#let publication-subtitle = {_typst_string(publication["subtitle"])}',
+        f'#let accent = rgb({_typst_string(publication["accent_color"])})',
         Path(__file__).with_name("newspaper.typ").read_text(encoding="utf-8"),
     ]
 
 
-def to_typst(issue: dict, *, page_plan: list[dict] | None = None) -> str:
+def to_typst(issue: dict, *, page_plan: list[dict] | None = None, publication: dict | None = None) -> str:
     """Render saved editorial copy; collecting or scoring is not part of layout."""
     items = issue.get("items", [])
     parts = [
-        *_typst_preamble(issue),
+        *_typst_preamble(issue, publication),
         _masthead(" / ".join(dict.fromkeys(_short_section_label(item) for item in items))),
         _cover_page(items),
     ]
@@ -127,13 +134,13 @@ def to_typst(issue: dict, *, page_plan: list[dict] | None = None) -> str:
     return "\n\n".join(parts) + "\n"
 
 
-def _measured_plan(issue: dict, typst: str) -> list[dict]:
+def _measured_plan(issue: dict, typst: str, *, publication: dict | None = None) -> list[dict]:
     """Pack whole articles using their typeset height, keeping font sizes unchanged."""
     items = issue.get("items", [])[1:]
     if not items:
         return []
     scales = (0.8, 1.0, 1.2, 1.4, 1.6, 2.0, 2.6, 3.2)
-    probes = _typst_preamble(issue)
+    probes = _typst_preamble(issue, publication)
     for start in range(len(items)):
         for count in range(1, min(4, len(items) - start) + 1):
             for style in range(4):
@@ -312,14 +319,14 @@ def _limitations(item: dict, limit: int = 360) -> str:
 
 def _masthead(topic_line: str) -> str:
     return f'''#grid(columns: (1fr, auto),
-  meta([ПЕРСОНАЛЬНАЯ ГАЗЕТА], weight: "bold", fill: ink),
+  meta(text(publication-subtitle), weight: "bold", fill: ink),
   meta([№ #text(issue-id)]),
 )
 #v(1mm)
 #rule(heavy: true)
 #align(center)[
-  #set par(leading: 0pt, spacing: 0pt)
-  #text(size: 37.5pt, weight: "bold", tracking: -0.035em)[THE AGENT TIMES]
+  #set par(leading: 0.25em, spacing: 0pt, justify: false)
+  #text(size: 37.5pt, weight: "bold", tracking: -0.035em, publication-name)
 ]
 #grid(columns: (1fr, auto),
   meta([#text({_typst_string(_truncate_text(topic_line, 60))})]),
@@ -631,9 +638,10 @@ def validate_issue(issue: dict) -> None:
         raise ValueError(f"issue.json missing fields: {sorted(missing)}")
 
 
-def to_markdown(issue: dict) -> str:
+def to_markdown(issue: dict, *, publication: dict | None = None) -> str:
+    publication = publication if publication is not None else publication_settings()
     lines = [
-        f"# The Agent Times — выпуск {issue['issue_id']}",
+        f"# {publication['name']} — выпуск {issue['issue_id']}",
         "",
         f"Период: {issue['period_start']} — {issue['period_end']}",
         "",

@@ -9,5 +9,6 @@ __pycache__/
 data/*.sqlite3
 tmp/
 output/issues/
+output/demo/
 output/pdf/*.pdf
 !output/pdf/the-agent-times.pdf

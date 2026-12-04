@@ -8,6 +8,7 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from unittest.mock import patch
 
 from pipeline.parsers import parse_feed, parse_telegram
 from pipeline.ranking import combine_score, classify
@@ -110,6 +111,21 @@ class PipelineTests(unittest.TestCase):
         self.assertIn('font: "PT Serif"', rendered)
         self.assertNotIn("#image(", rendered)
         self.assertIn("Заголовок с \\\"кавычками\\\" и #символом", rendered)
+
+    def test_publication_config_changes_the_typst_brand_and_validates_color(self):
+        with tempfile.TemporaryDirectory() as temp:
+            config = Path(temp) / "publication.json"
+            publication = {"name": 'Газета "Смена"', "subtitle": "ДАЙДЖЕСТ КОМАНДЫ", "accent_color": "#165E54"}
+            with patch("pipeline.settings.DEFAULT_PUBLICATION", config):
+                config.write_text(json.dumps(publication), encoding="utf-8")
+                rendered = to_typst({"issue_id": "demo"})
+                self.assertIn(r'#let publication-name = "Газета \"Смена\""', rendered)
+                self.assertIn('#let publication-subtitle = "ДАЙДЖЕСТ КОМАНДЫ"', rendered)
+                self.assertIn('#let accent = rgb("#165E54")', rendered)
+                self.assertIn('#set document(title: publication-name, author: publication-name)', rendered)
+                config.write_text(json.dumps({**publication, "accent_color": "green"}), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "accent_color"):
+                    to_typst({"issue_id": "demo"})
 
     def test_editorial_plan_preserves_stories_without_filler(self):
         for remaining_items in (0, 1, 4, 7, 10, 14):

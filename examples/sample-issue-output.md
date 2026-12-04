@@ -21,7 +21,7 @@ output/pdf/
 ## Пример `latest.md`
 
 ```markdown
-# The Agent Times — выпуск 2026-W39
+# THE AGENT TIMES — выпуск 2026-W39
 
 Период: 2026-06-28 — 2026-09-26
 
