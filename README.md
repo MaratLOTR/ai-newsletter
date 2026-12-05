@@ -1,125 +1,119 @@
-# The Agent Times
+# The Agent Times — A4 newspaper generator for Typst
 
-**Своя газета в PDF.** Соберите выпуск из собственных текстов или подключите ленты, из которых проект отберёт материалы и подготовит русскоязычные аннотации. Typst сверстает газету формата A4 с первой полосой, несколькими колонками и ссылками на источники.
+The Agent Times turns your articles into a **print-ready A4 newspaper PDF** with a masthead, a lead story, multiple columns, and source links. Render an issue from your own text with Python and Typst, or use the optional RSS and Atom pipeline to build a newspaper from feeds. The bundled demo and automated summaries are in Russian.
 
-[Первый PDF](#первый-pdf) · [Своя газета](#своя-газета) · [Автоматический выпуск](#автоматический-выпуск) · [Диагностика](#диагностика)
+[Quick start](#quick-start) · [Customize your newspaper](#customize-your-newspaper) · [RSS and Atom automation](#rss-and-atom-automation) · [Layout experiments](#layout-experiments)
 
-## Первый PDF
+## Quick start
 
-Для готового выпуска нужны Python 3.10+, `typst` в `PATH` и шрифты **PT Serif** и **PT Sans** для оформления как на скриншоте. Команда `typst fonts` покажет, видит ли Typst эти шрифты. Демовыпуск собирается офлайн на стандартной библиотеке Python.
+You'll need Python 3.10+ and the [Typst CLI](https://typst.app/open-source/) on your `PATH`. Install **PT Serif** and **PT Sans** to match the preview, and run `typst fonts` to check that Typst can find them. The demo builds offline with the Python standard library and requires no API key.
 
-Выполните команду из корня репозитория.
+From the repository root, render the [sample issue](examples/issue.json).
 
 ```sh
 python3 -m pipeline.main render --issue examples/issue.json --output output/demo/issues
 ```
 
-Откройте **`output/demo/pdf/the-agent-times.pdf`**. Исходник Typst появится в `output/demo/issues/latest.typ`. CLI напечатает пути к обоим файлам после сборки.
+Open `output/demo/pdf/the-agent-times.pdf`. The command also writes the generated Typst source to `output/demo/issues/latest.typ` and prints both paths.
 
-![Первая полоса демовыпуска с главной статьёй, боковой колонкой и короткими заметками](examples/issue-preview.png)
+![A4 Typst newspaper preview with a masthead, lead story, sidebar, and short articles](examples/issue-preview.png)
 
-## Своя газета
+## Customize your newspaper
 
-### Оформление
+### Masthead, colors, and typography
 
-В [config/publication.json](config/publication.json) задайте оформление для основного Typst-рендера. Например, для районного выпуска подойдёт такой конфиг.
+Edit [config/publication.json](config/publication.json) to set the publication name and branding.
 
 ```json
 {
-  "name": "Вестник района",
-  "subtitle": "ГАЗЕТА ДЛЯ СОСЕДЕЙ",
+  "name": "The Neighborhood Gazette",
+  "subtitle": "A NEWSPAPER FOR OUR NEIGHBORS",
   "accent_color": "#165E54"
 }
 ```
 
-| Поле | Где используется |
+| Field | Where it appears |
 | --- | --- |
-| `name` | Шапка, колонтитулы, метаданные PDF и заголовок Markdown-выпуска |
-| `subtitle` | Строка над шапкой. Пустое значение `""` убирает подпись |
-| `accent_color` | Цвет рубрик и редакционных пометок в формате `#RRGGBB` |
+| `name` | Masthead, running headers, PDF metadata, and the Markdown issue title |
+| `subtitle` | Above the masthead. Use `""` to hide it |
+| `accent_color` | Section labels and editorial markers, in `#RRGGBB` format |
 
-Повторите сборку, чтобы увидеть новое оформление на тех же материалах. Если хотите изменить шрифты, поля или стили заголовков, начните с [шаблона Typst](pipeline/newspaper.typ).
+Render the same issue again to preview your changes. The [A4 Typst newspaper template](pipeline/newspaper.typ) sets the typography and hyphenation language, which defaults to Russian. Set `lang: "en"` in the template for English copy.
 
-### Тексты
+### Articles and source links
 
-Скопируйте [examples/issue.json](examples/issue.json) в `examples/my-issue.json`. Задайте номер в `issue_id` и дату на первой полосе в `period_end` в формате `ГГГГ-ММ-ДД`. Отредактируйте массив `items` и поставьте главную статью первой.
-
-Вот пример одной заметки в `items`.
+Copy [examples/issue.json](examples/issue.json) to `examples/my-issue.json`. Set `issue_id` and the front-page date in `period_end` using `YYYY-MM-DD`. Edit the `items` array and put the lead story first. Start with this example article.
 
 ```json
 {
   "id": "library-hours",
   "rank": 1,
   "section": "city",
-  "section_label": "ГОРОД / БИБЛИОТЕКА",
-  "section_short_label": "ГОРОД",
-  "headline_ru": "Районная библиотека открыла читальный зал",
-  "deck_ru": "В новом зале будут проходить встречи читателей.",
-  "summary_ru": "Читальный зал открыт со вторника по воскресенье. По субботам библиотека проводит встречи книжного клуба.",
-  "source_name": "Редакция",
+  "section_label": "CITY / LIBRARY",
+  "section_short_label": "CITY",
+  "headline_ru": "The local library opens its reading room",
+  "deck_ru": "The new space will host meetings and book clubs.",
+  "summary_ru": "The reading room is open Tuesday through Sunday. The library hosts a book club on Saturdays.",
+  "source_name": "The editorial team",
   "source_url": "",
-  "score": {"total": 80}
+  "score": { "total": 80 }
 }
 ```
 
-`deck_ru` задаёт подзаголовок в композициях, где он предусмотрен. `section_label` печатается над заголовком статьи, а `section_short_label` используется в шапке. При заполненном `source_url` название источника становится ссылкой в PDF.
-
-Чтобы сохранить свой выпуск рядом с демовыпуском, укажите отдельный каталог.
+`deck_ru` provides a subheadline for layouts that display one. `section_label` appears above the headline, and `section_short_label` appears in the masthead. Fill in `source_url` to make the source name a clickable link in the PDF.
 
 ```sh
 python3 -m pipeline.main render --issue examples/my-issue.json --output output/demo/my-issue/issues
 ```
 
-PDF появится в `output/demo/my-issue/pdf/the-agent-times.pdf`. Имя PDF фиксировано внутри каждого каталога, поэтому для хранения отдельных выпусков задавайте каждому свой `--output`.
+The PDF appears at `output/demo/my-issue/pdf/the-agent-times.pdf`. Use a separate output directory for each issue you want to keep. The PDF filename is fixed.
 
-## Автоматический выпуск
+## RSS and Atom automation
 
-В этом режиме сборщик читает ленты, сохраняет кандидатов в SQLite и отбирает материалы по темам, свежести и редакционной оценке. DeepSeek готовит русскоязычные заголовки и аннотации, а основной рендер собирает их в газету.
+The optional pipeline collects articles from feeds, stores candidates in SQLite, and selects stories by topic, recency, and editorial score. DeepSeek prepares Russian-language headlines and summaries, which the Typst renderer turns into a newspaper.
 
-### Подключите ключ
+### Set up and build a test issue
 
-Скопируйте [.env.example](.env.example) в `.env`, если файл ещё не создан, и заполните `DEEPSEEK_API_KEY`. CLI читает `.env` из корня проекта автоматически. Сам файл исключён из Git.
+If you don't already have a `.env` file, copy [.env.example](.env.example) to `.env`. Set `DEEPSEEK_API_KEY` there. The CLI loads the file from the repository root. Git ignores it. The [optional Python dependencies](requirements.txt) improve feed parsing, article extraction, and validation.
 
-Во время редакционной обработки в API DeepSeek отправляются заголовок, текст и метаданные кандидата. `DEEPSEEK_MODEL` задаёт модель, `DEEPSEEK_BASE_URL` позволяет указать другой адрес API. `OPENALEX_API_KEY` и `HF_TOKEN` используются при обращении к соответствующим источникам.
+The editorial step sends each candidate's headline, text, and metadata to the DeepSeek API. Set `DEEPSEEK_MODEL` or `DEEPSEEK_BASE_URL` to override the defaults. The OpenAlex and Hugging Face integrations use `OPENALEX_API_KEY` and `HF_TOKEN`, respectively.
 
-### Соберите пробный выпуск
-
-Готовые конфиги уже содержат подборку технических, научных, спортивных и других лент. Для первого запуска проверьте файлы и ограничьте объём сбора и число итоговых статей.
+Review the bundled sources before running your first issue. The following command limits both collection and the size of the issue.
 
 ```sh
 python3 -m pipeline.main check-config && \
 python3 -m pipeline.main run-once --days 7 --max-fetched 20 --max-items 3
 ```
 
-| Параметр | Что регулирует |
+| Option | What it controls |
 | --- | --- |
-| `--days 7` | Период публикации материалов. По умолчанию семь дней |
-| `--max-fetched 20` | Общий лимит уникальных материалов, сохраняемых из всех лент. По умолчанию 30 |
-| `--max-items 3` | Целевое число статей в выпуске. Допустимые значения от 1 до 15 |
-| `--min-score 65` | Минимальная итоговая оценка по шкале до 100. По умолчанию 65 |
-| `--section-targets city=3,culture=2` | Лимиты рубрик на один запуск. `--section-targets none` снимает рубричные лимиты |
+| `--days 7` | Article publication window. The default is seven days |
+| `--max-fetched 20` | Total number of unique articles saved across all feeds. The default is 30 |
+| `--max-items 3` | Target number of articles per issue. Accepts 1–15 |
+| `--min-score 65` | Minimum final score out of 100. The default is 65 |
+| `--section-targets city=3,culture=2` | Per-section caps for this run. Use `--section-targets none` to remove them |
 
-`run-once` проверяет запасных кандидатов, когда материал не проходит отбор или редакционная обработка завершается ошибкой. Число обращений к модели может превышать `--max-items`. При недоборе выпуск содержит столько статей, сколько прошло отбор.
+`run-once` tries the next candidate when a story fails selection or editorial processing. It can make more model calls than `--max-items`. If too few stories qualify, the issue contains the stories that passed.
 
-### Настройте ленты и рубрики
+### Configure feeds and sections
 
-В [config/sources.json](config/sources.json) перечислены источники. Поддерживаются RSS, Atom, Хабр, публичные Telegram-каналы, arXiv, Hugging Face Daily Papers и OpenAlex. Для каждой ленты задайте уникальный `id`, а для временного отключения используйте `"enabled": false`.
+[config/sources.json](config/sources.json) lists the available sources. The pipeline supports RSS, Atom, Habr, public Telegram channels, arXiv, Hugging Face Daily Papers, and OpenAlex. Give each source a unique `id`. Set `"enabled": false` to disable a source.
 
-Чтобы собрать отдельное издание, сохраните свой список в `config/my-sources.json`. В примере используются адреса-заглушки. Подставьте адреса реальных RSS- и Atom-лент перед сбором.
+To use your own feeds, save a source list as `config/my-sources.json`. Replace the placeholder URLs with real feed URLs.
 
 ```json
 {
   "sources": [
     {
       "id": "city-news",
-      "name": "Новости района",
+      "name": "City News",
       "type": "rss",
       "url": "https://example.org/city.xml",
       "section": "city"
     },
     {
       "id": "events",
-      "name": "Афиша",
+      "name": "Local Events",
       "type": "atom",
       "url": "https://example.org/events.xml"
     }
@@ -127,17 +121,17 @@ python3 -m pipeline.main run-once --days 7 --max-fetched 20 --max-items 3
 }
 ```
 
-Сохраните правила отбора в `config/my-topics.json`. Лента `city-news` направляет материалы в рубрику `city` напрямую. Для `events` рубрика определяется по ключевым словам в заголовке, тексте или тегах.
+Save your selection rules as `config/my-topics.json`. In this example, the `city-news` feed goes directly into the `city` section. The pipeline classifies stories from `events` by matching keywords in headlines, text, or tags.
 
 ```json
 {
   "topics": {
-    "culture": ["выставка", "лекция", "фестиваль"]
+    "culture": ["exhibition", "lecture", "festival"]
   },
-  "exclude": ["реклама", "розыгрыш"],
+  "exclude": ["advertisement", "giveaway"],
   "sections": {
-    "city": {"label": "ГОРОД", "short_label": "РАЙОН", "genre": "news"},
-    "culture": {"label": "КУЛЬТУРА", "genre": "news"}
+    "city": { "label": "CITY", "short_label": "LOCAL", "genre": "news" },
+    "culture": { "label": "CULTURE", "genre": "news" }
   },
   "section_targets": {
     "city": 3,
@@ -146,12 +140,12 @@ python3 -m pipeline.main run-once --days 7 --max-fetched 20 --max-items 3
 }
 ```
 
-- `topics` задаёт ключевые слова и фразы. Для материала выбирается первая совпавшая тема с одноимённой рубрикой в `sections`.
-- `exclude` действует при отборе по ключевым словам. Для ленты с явным `section` добавьте исключения в `sections.<рубрика>.exclude`.
-- `sections` задаёт отображаемые названия и жанр. Кроме `news` доступны `sports`, `humor` и `general`. `tech` — встроенная рубрика для лимитов и явного назначения источника.
-- `section_targets` задаёт верхние лимиты. При непустом словаре публикуются материалы из перечисленных рубрик. Пустой словарь снимает ограничения.
+- `topics` maps keywords and phrases to sections. The first matching topic with a corresponding entry in `sections` wins.
+- `exclude` applies during keyword-based selection. For a feed assigned directly to a section, set exclusions in `sections.<section>.exclude`.
+- `sections` sets display labels and a genre. The available genres are `news`, `sports`, `humor`, and `general`. The built-in `tech` section can be used in section caps and source assignments.
+- `section_targets` limits the number of articles per section and restricts publication to the listed sections. Use an empty object to remove section limits.
 
-Передайте оба файла в проверку и запуск.
+Validate the configuration and run the pipeline with both files.
 
 ```sh
 python3 -m pipeline.main check-config \
@@ -161,62 +155,63 @@ python3 -m pipeline.main run-once \
   --max-fetched 30 --max-items 5
 ```
 
-## Файлы выпуска
+## Output files
 
-После успешного `run-once` с настройками по умолчанию ищите результаты по этим путям.
+With the default settings, a successful `run-once` writes these files.
 
-| Путь | Содержимое |
+| Path | Contents |
 | --- | --- |
-| `output/pdf/the-agent-times.pdf` | Готовая газета A4 |
-| `output/issues/latest.json` | Данные выпуска, редакционные тексты и статистика отбора |
-| `output/issues/latest.md` | Читаемая версия выпуска в Markdown |
-| `output/issues/latest.typ` | Исходник свёрстанного выпуска |
-| `data/newsletter.sqlite3` | База собранных материалов, оценок и истории выпусков |
+| `output/pdf/the-agent-times.pdf` | A4 newspaper PDF |
+| `output/issues/latest.json` | Issue data, full editorial text, and selection statistics |
+| `output/issues/latest.md` | Readable Markdown issue |
+| `output/issues/latest.typ` | Generated Typst source |
+| `data/newsletter.sqlite3` | Collected articles, scores, and issue history |
 
-В `output/issues/` также сохраняются файлы с номером выпуска. При смене оформления можно пересобрать PDF из сохранённого JSON офлайн.
+The pipeline also saves copies named after the issue ID in `output/issues/`. To rebuild a PDF offline after changing the template, render its saved JSON.
 
 ```sh
 python3 -m pipeline.main render --issue output/issues/latest.json
 ```
 
-Основной рендер измеряет статьи в Typst и подбирает компоновку полос по их высоте. Длинная аннотация может быть сокращена для PDF. Полная подготовленная аннотация остаётся в JSON и Markdown. Пример этих файлов есть в [examples/sample-issue-output.md](examples/sample-issue-output.md).
+The main renderer measures typeset articles in Typst and chooses page layouts based on their height. It may shorten long summaries to fit the PDF. The full prepared text remains in JSON and Markdown. See [sample JSON and Markdown output](examples/sample-issue-output.md).
 
-## Диагностика
+## Troubleshooting
 
-`check-config` выполняет локальную проверку JSON и показывает неизвестные поля, повторы `id` и адресов лент, а также ссылки на неизвестные рубрики. Отдельная команда `collect` обращается к лентам и печатает отчёт по сбору. Её можно запустить без ключа DeepSeek.
+`check-config` validates the JSON locally and reports unknown fields, duplicate source IDs or URLs, and references to unknown sections. To fetch feeds and inspect the collection report without a DeepSeek key, run the following command.
 
 ```sh
 python3 -m pipeline.main collect --max-fetched 20
 ```
 
-Чтобы собрать выпуск из этого сбора, выполните `python3 -m pipeline.main build --max-items 3`. Если использовали `--sources` при сборе, передайте тот же список в `build`.
+To build from that collection, run `python3 -m pipeline.main build --max-items 3`. If you passed `--sources` to `collect`, pass the same file to `build`.
 
-| Где смотреть | Что означают числа |
+| Report field | What it tells you |
 | --- | --- |
-| `source_counts` в отчёте `collect` | `received` — записи, полученные от опрошенной ленты в пределах запроса. `saved` — записи, сохранённые после удаления дублей и применения общего лимита |
-| `run_stats.source_counts` в JSON выпуска | `in_period` — записи за выбранный период. `matched` — кандидаты после начальных фильтров. `selected` — заметки, вошедшие в выпуск |
-| `run_stats.section_shortages` | Недобор по отдельным рубрикам относительно их лимитов |
+| `source_counts` in the collection report | `received` counts entries returned by the queried feed. `saved` counts entries kept after deduplication and the global cap |
+| `run_stats.source_counts` in the issue JSON | `in_period` counts entries in the publication window, `matched` counts candidates after initial filtering, and `selected` counts articles included in the issue |
+| `run_stats.section_shortages` | The number of missing articles relative to each section's cap |
 
-- **Пустая рубрика.** Сравните `received`, `in_period`, `matched` и `selected`. Так видно, на каком этапе исчезли материалы. При `matched: 0` проверьте ключевые слова и исключения. Если кандидаты есть, проверьте `--min-score` и лимиты рубрик. Когда отбор оставил выпуск пустым, счётчики по лентам доступны в журнале `build`.
-- **Сбор вернул ошибки.** В поле `errors` указан источник и причина. Для лент на HTTP(S) сначала проверьте, что по адресу открывается RSS или Atom, а для Telegram указан публичный адрес вида `https://t.me/s/<канал>`.
-- **CLI вернул `pdf: null`.** Проверьте, доступен ли `typst --version` в том же терминале, затем повторите `render`. Исходник `.typ` уже сохранён.
-- **PDF выглядит иначе, чем в примере.** Проверьте PT Serif и PT Sans через `typst fonts`. Эти семейства влияют на переносы и высоту колонок.
+- **A section is empty.** Compare `received`, `in_period`, `matched`, and `selected`. Check keywords and exclusions if `matched` is zero. If candidates matched, check `--min-score` and the section caps. When no stories qualify, the `build` log includes per-source counts.
+- **Feed collection reports errors.** The `errors` field identifies the source and the reason. Check that the feed URL serves RSS or Atom. For Telegram, use the public channel URL in the form `https://t.me/s/<channel>`.
+- **The CLI prints `"pdf": null`.** Check that `typst --version` works in the same terminal, then rerun `render`. The Typst source has already been saved.
+- **The PDF differs from the preview.** Run `typst fonts` and check for PT Serif and PT Sans. Font differences affect line wrapping and column height.
 
-## Документация и другие варианты вёрстки
+## Layout experiments
 
-| Где смотреть | Что там |
+| Component | Purpose |
 | --- | --- |
-| [README_PIPELINE.md](README_PIPELINE.md) | Форматы источников, редакционный отбор, настройки рубрик и запуск на сервере |
-| [pipeline/newspaper.typ](pipeline/newspaper.typ) | Стили основного шаблона A4 |
-| [Typst + CP-SAT](typst-layout/README.md) | Экспериментальный подбор композиций по измеренной высоте материалов и проверка геометрии полос |
-| [Postext](postext-prototype/README.md) | Отдельный рендерер с примерами газетных полос и автоматической компоновкой |
+| [Main Typst template](pipeline/newspaper.typ) | A4 newspaper styles used by the Python renderer |
+| [Typst + OR-Tools CP-SAT](typst-layout/README.md) | Prototype that measures articles, optimizes layout selection, and checks page geometry |
+| [Postext](postext-prototype/README.md) | Separate renderer with newspaper page examples and automatic layout |
 
-Проверки основного Python-пайплайна запускаются из корня репозитория.
+See the [pipeline reference in Russian](README_PIPELINE.md) for feed formats, editorial selection, section settings, and server deployment.
+
+Run the Python tests from the repository root.
 
 ```sh
 python3 -m unittest discover -s tests -v
 ```
 
-## Лицензия
+## License
 
-Код доступен по [PolyForm Noncommercial License 1.0.0](LICENSE). Его можно бесплатно использовать и менять в некоммерческих целях. При распространении кода передайте получателям текст лицензии или ссылку на него и предусмотренные лицензией уведомления.
+The code is available under the [PolyForm Noncommercial License 1.0.0](LICENSE). It permits use and modification for noncommercial purposes. When redistributing the code, include the license text or its URL and any required notices.
