@@ -1,5 +1,7 @@
 # The Agent Times — A4 newspaper generator for Typst
 
+[**Python test coverage · 94.5% lines · 86.3% branches**](#test-coverage)
+
 The Agent Times turns your articles into a **print-ready A4 newspaper PDF** with a masthead, a lead story, multiple columns, and source links. Render an issue from your own text with Python and Typst, or use the optional RSS and Atom pipeline to build a newspaper from feeds. The bundled demo and automated summaries are in Russian.
 
 [Quick start](#quick-start) · [Customize your newspaper](#customize-your-newspaper) · [RSS and Atom automation](#rss-and-atom-automation) · [Layout experiments](#layout-experiments)
@@ -206,11 +208,23 @@ To build from that collection, run `python3 -m pipeline.main build --max-items 3
 
 See the [pipeline reference in Russian](README_PIPELINE.md) for feed formats, editorial selection, section settings, and server deployment.
 
-Run the Python tests from the repository root.
+## Test coverage
+
+This snapshot covers the Python package `pipeline/` with the tests in `tests/`.
+
+| Scope | Lines | Branches |
+| --- | ---: | ---: |
+| Python pipeline | 94.5% (1772/1875) | 86.3% (651/754) |
+| Newspaper renderer (`pipeline/render.py`) | 96.3% (343/356) | 91.3% (115/126) |
+
+Run the same measurement from the repository root with pytest and coverage.py, listed in [the development requirements](requirements-dev.txt).
 
 ```sh
-python3 -m unittest discover -s tests -v
+python3 -m coverage run --branch --source=pipeline -m pytest tests
+python3 -m coverage report -m
 ```
+
+The recorded run used Python 3.14 and Typst, with 129 tests passed and one `feedparser` integration test skipped because the optional package was absent.
 
 ## License
 
